@@ -28,27 +28,57 @@
 @interface _UIGlintyStringView : UIView
 @end
 
+@interface LSCameraTarget : NSObject
+- (void)tap;
+- (void)swipeRight:(UISwipeGestureRecognizer *)g;
+@end
+
+@interface LSTimerTarget : NSObject
+- (void)tick;
+@end
+
 static UIPageControl *customPageControl = nil;
 static UIImageView *topLockIconView = nil;
 static UILabel *pressHomeLabel = nil;
+static UIButton *cameraButton = nil;
 static UILabel *chargeLabel = nil;
+static LSCameraTarget *gCameraTarget = nil;
 static BOOL gSlideHidden = NO;
 
 static void LSUpdateCharge(void);
-static void LSStartChargeTimer(void);
 
 static UIImage *LSLockIconImage(void) {
-    CGSize size = CGSizeMake(24.0, 28.0);
+    CGSize size = CGSizeMake(12.0, 15.0);
     UIGraphicsBeginImageContextWithOptions(size, NO, 0.0);
     CGContextRef ctx = UIGraphicsGetCurrentContext();
     [[UIColor whiteColor] setStroke];
-    CGContextSetLineWidth(ctx, 1.8);
-    UIBezierPath *shackle = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(6.0, 2.0, 12.0, 12.0) cornerRadius:6.0];
-    [shackle setLineWidth:1.8];
+    CGContextSetLineWidth(ctx, 1.2);
+    UIBezierPath *shackle = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(3.0, 1.0, 6.0, 7.0) cornerRadius:3.0];
+    [shackle setLineWidth:1.2];
     [shackle stroke];
-    UIBezierPath *body = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(3.0, 12.0, 18.0, 14.0) cornerRadius:3.0];
+    UIBezierPath *body = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(1.0, 6.5, 10.0, 7.5) cornerRadius:1.8];
     [[UIColor whiteColor] setFill];
     [body fill];
+    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return image;
+}
+
+static UIImage *LSCameraIconImage(void) {
+    CGSize size = CGSizeMake(22.0, 16.0);
+    UIGraphicsBeginImageContextWithOptions(size, NO, 0.0);
+    CGContextRef ctx = UIGraphicsGetCurrentContext();
+    [[UIColor whiteColor] setStroke];
+    CGContextSetLineWidth(ctx, 1.4);
+    UIBezierPath *body = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(2.0, 4.0, 18.0, 11.0) cornerRadius:2.2];
+    [body setLineWidth:1.4];
+    [body stroke];
+    UIBezierPath *top = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(7.5, 1.8, 7.0, 3.0) cornerRadius:1.2];
+    [top setLineWidth:1.4];
+    [top stroke];
+    UIBezierPath *lens = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(8.5, 6.2, 5.5, 5.5)];
+    [lens setLineWidth:1.4];
+    [lens stroke];
     UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
     return image;
@@ -67,6 +97,14 @@ static UIView *LSScreenContainer(UIView *fallback) {
     return win ?: fallback;
 }
 
+static void LSSetLockOverlayHidden(BOOL hidden) {
+    if (pressHomeLabel) pressHomeLabel.hidden = hidden;
+    if (customPageControl) customPageControl.hidden = hidden;
+    if (topLockIconView) topLockIconView.hidden = hidden;
+    if (cameraButton) cameraButton.hidden = hidden;
+    if (chargeLabel) chargeLabel.hidden = hidden;
+}
+
 static void LSUpdateCharge(void) {
     UIDevice *dev = [UIDevice currentDevice];
     dev.batteryMonitoringEnabled = YES;
@@ -77,8 +115,16 @@ static void LSUpdateCharge(void) {
     }
 }
 
-@interface LSTimerTarget : NSObject
-- (void)tick;
+@implementation LSCameraTarget
+- (void)tap {
+    SBLockScreenManager *manager = [%c(SBLockScreenManager) sharedInstance];
+    if (manager && manager.lockScreenViewController) {
+        [manager.lockScreenViewController activateCamera];
+    }
+}
+- (void)swipeRight:(UISwipeGestureRecognizer *)g {
+    [self tap];
+}
 @end
 
 @implementation LSTimerTarget
@@ -104,37 +150,6 @@ static void LSStartChargeTimer(void) {
 - (void)layoutSubviews {
     %orig;
     UILabel *dateLabel = [self valueForKey:@"_dateLabel"];
-    UILabel *timeLabel = nil;
-    for (UIView *sub in self.subviews) {
-        if ([sub isKindOfClass:[UILabel class]]) {
-            UILabel *label = (UILabel *)sub;
-            if (label != dateLabel && label.font.pointSize > 40.0) {
-                timeLabel = label;
-            }
-        }
-    }
-    if (!timeLabel) {
-        timeLabel = [self valueForKey:@"_timeLabel"];
-    }
-    CGFloat w = CGRectGetWidth(self.bounds);
-    if (timeLabel) {
-        if ([UIFont respondsToSelector:@selector(systemFontOfSize:weight:)]) {
-            timeLabel.font = [UIFont systemFontOfSize:96.0 weight:UIFontWeightBold];
-        } else {
-            timeLabel.font = [UIFont boldSystemFontOfSize:96.0];
-        }
-        timeLabel.textAlignment = NSTextAlignmentCenter;
-        timeLabel.frame = CGRectMake(0.0, 88.0, w, 104.0);
-    }
-    if (dateLabel) {
-        dateLabel.textAlignment = NSTextAlignmentCenter;
-        if ([UIFont respondsToSelector:@selector(systemFontOfSize:weight:)]) {
-            dateLabel.font = [UIFont systemFontOfSize:17.0 weight:UIFontWeightSemibold];
-        } else {
-            dateLabel.font = [UIFont boldSystemFontOfSize:17.0];
-        }
-        dateLabel.frame = CGRectMake(0.0, 56.0, w, 24.0);
-    }
     if (!chargeLabel) {
         chargeLabel = [[UILabel alloc] initWithFrame:CGRectZero];
         chargeLabel.textColor = [[UIColor whiteColor] colorWithAlphaComponent:0.85];
@@ -148,34 +163,15 @@ static void LSStartChargeTimer(void) {
         [self addSubview:chargeLabel];
         LSStartChargeTimer();
     }
-    chargeLabel.frame = CGRectMake(0.0, 198.0, w, 18.0);
-    UIView *container = LSScreenContainer(self);
-    if (!topLockIconView) {
-        topLockIconView = [[UIImageView alloc] initWithImage:LSLockIconImage()];
-        topLockIconView.contentMode = UIViewContentModeScaleAspectFit;
-        topLockIconView.alpha = 0.9;
-        [container addSubview:topLockIconView];
+    if (chargeLabel.superview != self) {
+        [self addSubview:chargeLabel];
     }
-    if (topLockIconView.superview != container) {
-        [container addSubview:topLockIconView];
+    if (dateLabel) {
+        CGRect df = dateLabel.frame;
+        chargeLabel.frame = CGRectMake(0.0, df.origin.y, CGRectGetWidth(self.bounds), df.size.height);
+    } else {
+        chargeLabel.frame = CGRectMake(0.0, 175.0, CGRectGetWidth(self.bounds), 18.0);
     }
-    CGFloat cx = CGRectGetMidX(container.bounds);
-    topLockIconView.frame = CGRectMake(cx - 12.0, 18.0, 24.0, 28.0);
-    if (!customPageControl) {
-        customPageControl = [[UIPageControl alloc] initWithFrame:CGRectZero];
-        customPageControl.numberOfPages = 3;
-        customPageControl.currentPage = 1;
-        customPageControl.pageIndicatorTintColor = [[UIColor whiteColor] colorWithAlphaComponent:0.35];
-        customPageControl.currentPageIndicatorTintColor = [UIColor whiteColor];
-        customPageControl.userInteractionEnabled = NO;
-        [container addSubview:customPageControl];
-    }
-    if (customPageControl.superview != container) {
-        [container addSubview:customPageControl];
-    }
-    CGFloat cw = CGRectGetWidth(container.bounds);
-    CGFloat ch = CGRectGetHeight(container.bounds);
-    customPageControl.frame = CGRectMake(0.0, ch - 90.0, cw, 20.0);
 }
 
 %end
@@ -191,15 +187,17 @@ static void LSStartChargeTimer(void) {
         sliderContainer.hidden = YES;
     }
     UIView *container = LSScreenContainer(self);
+    CGFloat w = CGRectGetWidth(container.bounds);
+    CGFloat h = CGRectGetHeight(container.bounds);
     if (!pressHomeLabel) {
         pressHomeLabel = [[UILabel alloc] initWithFrame:CGRectZero];
         pressHomeLabel.text = @"Нажмите кнопку «Домой», чтобы разблокировать";
         pressHomeLabel.textColor = [[UIColor whiteColor] colorWithAlphaComponent:0.85];
         pressHomeLabel.textAlignment = NSTextAlignmentCenter;
         if ([UIFont respondsToSelector:@selector(systemFontOfSize:weight:)]) {
-            pressHomeLabel.font = [UIFont systemFontOfSize:16.0 weight:UIFontWeightMedium];
+            pressHomeLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightMedium];
         } else {
-            pressHomeLabel.font = [UIFont boldSystemFontOfSize:16.0];
+            pressHomeLabel.font = [UIFont boldSystemFontOfSize:15.0];
         }
         pressHomeLabel.numberOfLines = 2;
         pressHomeLabel.adjustsFontSizeToFitWidth = YES;
@@ -209,12 +207,51 @@ static void LSStartChargeTimer(void) {
     if (pressHomeLabel.superview != container) {
         [container addSubview:pressHomeLabel];
     }
-    CGFloat w = CGRectGetWidth(container.bounds);
-    CGFloat h = CGRectGetHeight(container.bounds);
-    pressHomeLabel.frame = CGRectMake(8.0, h - 58.0, w - 16.0, 44.0);
+    pressHomeLabel.frame = CGRectMake(8.0, h - 68.0, w - 16.0, 40.0);
+    if (!topLockIconView) {
+        topLockIconView = [[UIImageView alloc] initWithImage:LSLockIconImage()];
+        topLockIconView.contentMode = UIViewContentModeScaleAspectFit;
+        topLockIconView.alpha = 0.9;
+        [container addSubview:topLockIconView];
+    }
+    if (topLockIconView.superview != container) {
+        [container addSubview:topLockIconView];
+    }
+    CGFloat cx = CGRectGetMidX(container.bounds);
+    topLockIconView.frame = CGRectMake(cx - 6.0, 14.0, 12.0, 15.0);
+    if (!customPageControl) {
+        customPageControl = [[UIPageControl alloc] initWithFrame:CGRectZero];
+        customPageControl.numberOfPages = 2;
+        customPageControl.currentPage = 0;
+        customPageControl.pageIndicatorTintColor = [[UIColor whiteColor] colorWithAlphaComponent:0.35];
+        customPageControl.currentPageIndicatorTintColor = [UIColor whiteColor];
+        customPageControl.userInteractionEnabled = NO;
+        [container addSubview:customPageControl];
+    }
+    if (customPageControl.superview != container) {
+        [container addSubview:customPageControl];
+    }
+    CGFloat dotsW = 36.0;
+    customPageControl.frame = CGRectMake(cx - dotsW - 20.0, h - 92.0, dotsW, 20.0);
+    if (!cameraButton) {
+        cameraButton = [UIButton buttonWithType:UIButtonTypeCustom];
+        [cameraButton setImage:LSCameraIconImage() forState:UIControlStateNormal];
+        cameraButton.alpha = 0.9;
+        if (!gCameraTarget) {
+            gCameraTarget = [[LSCameraTarget alloc] init];
+        }
+        [cameraButton addTarget:gCameraTarget action:@selector(tap) forControlEvents:UIControlEventTouchUpInside];
+        UISwipeGestureRecognizer *swipe = [[UISwipeGestureRecognizer alloc] initWithTarget:gCameraTarget action:@selector(swipeRight:)];
+        swipe.direction = UISwipeGestureRecognizerDirectionRight;
+        [cameraButton addGestureRecognizer:swipe];
+        [container addSubview:cameraButton];
+    }
+    if (cameraButton.superview != container) {
+        [container addSubview:cameraButton];
+    }
+    cameraButton.frame = CGRectMake(cx + 14.0, h - 96.0, 32.0, 28.0);
     if (!gSlideHidden) {
         gSlideHidden = YES;
-        LSStartChargeTimer();
     }
 }
 
@@ -234,6 +271,9 @@ static void LSStartChargeTimer(void) {
     if (topLockIconView && topLockIconView.superview != container) {
         [container addSubview:topLockIconView];
     }
+    if (cameraButton && cameraButton.superview != container) {
+        [container addSubview:cameraButton];
+    }
 }
 
 %end
@@ -249,6 +289,7 @@ static void LSStartChargeTimer(void) {
             view.alpha = 0.9;
         } completion:^(BOOL finished) {
             [manager unlockUIFromSource:0 withOptions:nil];
+            LSSetLockOverlayHidden(YES);
             [UIView animateWithDuration:0.15 animations:^{
                 view.transform = CGAffineTransformIdentity;
                 view.alpha = 1.0;
@@ -256,6 +297,16 @@ static void LSStartChargeTimer(void) {
         }];
     }
     %orig;
+}
+
+- (void)lockScreenViewControllerDidDismiss:(id)arg1 {
+    %orig;
+    LSSetLockOverlayHidden(YES);
+}
+
+- (void)lockScreenViewControllerWillPresent:(id)arg1 {
+    %orig;
+    LSSetLockOverlayHidden(NO);
 }
 
 %end
