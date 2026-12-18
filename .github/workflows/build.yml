@@ -15,7 +15,11 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y fakeroot git perl clang llvm lld build-essential curl unzip zip xz-utils
+          sudo apt-get install -y fakeroot git perl clang llvm lld build-essential curl unzip zip xz-utils libncurses6
+          TINFO=$(find /usr/lib /lib -name "libtinfo.so.6*" 2>/dev/null | head -n1)
+          if [ -n "$TINFO" ]; then
+            sudo ln -sf "$TINFO" "$(dirname "$TINFO")/libtinfo.so.5"
+          fi
 
       - name: Install Theos
         run: |
