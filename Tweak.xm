@@ -103,3 +103,83 @@ static UIImage *LSLockIconImage(void) {
         topLockIconView = [[UIImageView alloc] initWithImage:LSLockIconImage()];
         topLockIconView.contentMode = UIViewContentModeScaleAspectFit;
         topLockIconView.alpha = 0.9;
+        [self.superview addSubview:topLockIconView];
+    }
+
+    CGFloat centerX = CGRectGetMidX(self.superview.bounds);
+    topLockIconView.frame = CGRectMake(centerX - 12.0, 18.0, 24.0, 28.0);
+
+    if (!customPageControl) {
+        customPageControl = [[UIPageControl alloc] initWithFrame:CGRectZero];
+        customPageControl.numberOfPages = 3;
+        customPageControl.currentPage = 1;
+        customPageControl.pageIndicatorTintColor = [[UIColor whiteColor] colorWithAlphaComponent:0.35];
+        customPageControl.currentPageIndicatorTintColor = [UIColor whiteColor];
+        customPageControl.userInteractionEnabled = NO;
+        [self.superview addSubview:customPageControl];
+    }
+
+    CGFloat pageY = CGRectGetMaxY(self.superview.bounds) - 90.0;
+    customPageControl.frame = CGRectMake(0.0, pageY, CGRectGetWidth(self.superview.bounds), 20.0);
+}
+
+%end
+
+%hook _UIGlintyStringView
+
+- (void)layoutSubviews {
+    %orig;
+    self.hidden = YES;
+    self.alpha = 0.0;
+
+    if (!pressHomeLabel) {
+        pressHomeLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+        pressHomeLabel.text = @"slide to unlock";
+        pressHomeLabel.textColor = [[UIColor whiteColor] colorWithAlphaComponent:0.85];
+        pressHomeLabel.textAlignment = NSTextAlignmentCenter;
+        pressHomeLabel.font = [UIFont systemFontOfSize:16.0];
+        [self.superview addSubview:pressHomeLabel];
+    }
+
+    CGFloat width = CGRectGetWidth(self.superview.bounds);
+    CGFloat height = CGRectGetHeight(self.superview.bounds);
+    pressHomeLabel.frame = CGRectMake(0.0, height - 45.0, width, 22.0);
+}
+
+%end
+
+%hook SBLockScreenView
+
+- (void)layoutSubviews {
+    %orig;
+
+    if (pressHomeLabel && pressHomeLabel.superview != self) {
+        [self addSubview:pressHomeLabel];
+        CGFloat width = CGRectGetWidth(self.bounds);
+        CGFloat height = CGRectGetHeight(self.bounds);
+        pressHomeLabel.frame = CGRectMake(0.0, height - 45.0, width, 22.0);
+    }
+}
+
+%end
+
+%hook SpringBoard
+
+- (void)_menuButtonDown:(id)arg1 {
+    SBLockScreenManager *manager = [%c(SBLockScreenManager) sharedInstance];
+    if (manager && manager.isUILocked) {
+        UIView *view = manager.lockScreenViewController.view;
+        [UIView animateWithDuration:0.15 animations:^{
+            view.transform = CGAffineTransformMakeScale(0.96, 0.96);
+            view.alpha = 0.85;
+        } completion:^(BOOL finished) {
+            [UIView animateWithDuration:0.15 animations:^{
+                view.transform = CGAffineTransformIdentity;
+                view.alpha = 1.0;
+            }];
+        }];
+    }
+    %orig;
+}
+
+%end
