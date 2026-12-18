@@ -28,16 +28,13 @@
 @interface _UIGlintyStringView : UIView
 @end
 
-@interface SpringBoard : UIApplication
-+ (void)ls_updateCharge;
-@end
-
 static UIPageControl *customPageControl = nil;
 static UIImageView *topLockIconView = nil;
 static UILabel *pressHomeLabel = nil;
 static UILabel *chargeLabel = nil;
 static BOOL gSlideHidden = NO;
 
+static void LSUpdateCharge(void);
 static void LSStartChargeTimer(void);
 
 static UIImage *LSLockIconImage(void) {
@@ -68,6 +65,38 @@ static UIView *LSScreenContainer(UIView *fallback) {
         }
     }
     return win ?: fallback;
+}
+
+static void LSUpdateCharge(void) {
+    UIDevice *dev = [UIDevice currentDevice];
+    dev.batteryMonitoringEnabled = YES;
+    float level = dev.batteryLevel * 100.0f;
+    if (level < 0) level = 0;
+    if (chargeLabel) {
+        chargeLabel.text = [NSString stringWithFormat:@"Заряд: %.0f%%", level];
+    }
+}
+
+@interface LSTimerTarget : NSObject
+- (void)tick;
+@end
+
+@implementation LSTimerTarget
+- (void)tick {
+    LSUpdateCharge();
+}
+@end
+
+static void LSStartChargeTimer(void) {
+    static NSTimer *t = nil;
+    if (t) return;
+    LSTimerTarget *target = [[LSTimerTarget alloc] init];
+    t = [NSTimer scheduledTimerWithTimeInterval:1.0
+                                         target:target
+                                       selector:@selector(tick)
+                                       userInfo:nil
+                                        repeats:YES];
+    LSUpdateCharge();
 }
 
 %hook SBFLockScreenDateView
@@ -211,16 +240,6 @@ static UIView *LSScreenContainer(UIView *fallback) {
 
 %hook SpringBoard
 
-+ (void)ls_updateCharge {
-    UIDevice *dev = [UIDevice currentDevice];
-    dev.batteryMonitoringEnabled = YES;
-    float level = dev.batteryLevel * 100.0f;
-    if (level < 0) level = 0;
-    if (chargeLabel) {
-        chargeLabel.text = [NSString stringWithFormat:@"Заряд: %.0f%%", level];
-    }
-}
-
 - (void)_menuButtonDown:(id)arg1 {
     SBLockScreenManager *manager = [%c(SBLockScreenManager) sharedInstance];
     if (manager && manager.isUILocked) {
@@ -240,14 +259,3 @@ static UIView *LSScreenContainer(UIView *fallback) {
 }
 
 %end
-
-static void LSStartChargeTimer(void) {
-    static NSTimer *t = nil;
-    if (t) return;
-    t = [NSTimer scheduledTimerWithTimeInterval:1.0
-                                         target:[SpringBoard class]
-                                       selector:@selector(ls_updateCharge)
-                                       userInfo:nil
-                                        repeats:YES];
-    [SpringBoard ls_updateCharge];
-}
