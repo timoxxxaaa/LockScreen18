@@ -25,12 +25,12 @@ jobs:
       - name: Install toolchain
         run: |
           export THEOS=~/theos
-          curl -LO https://github.com/sbingner/llvm-project/releases/download/v16.0.0-1/linux-ios-arm64e-clang-toolchain.tar.lzma
+          curl -L -o toolchain.tar.lzma https://github.com/sbingner/llvm-project/releases/download/v10.0.0-2/linux-ios-arm64e-clang-toolchain.tar.lzma
           TMP=$(mktemp -d)
-          tar --lzma -xvf linux-ios-arm64e-clang-toolchain.tar.lzma -C $TMP
+          tar --lzma -xvf toolchain.tar.lzma -C $TMP
           mkdir -p $THEOS/toolchain/linux/iphone
           mv $TMP/ios-arm64e-clang-toolchain/* $THEOS/toolchain/linux/iphone/
-          rm -rf linux-ios-arm64e-clang-toolchain.tar.lzma $TMP
+          rm -rf toolchain.tar.lzma $TMP
 
       - name: Install SDK
         run: |
