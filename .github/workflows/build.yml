@@ -36,7 +36,7 @@ jobs:
         run: |
           export THEOS=~/theos
           mkdir -p $THEOS/sdks
-          git clone --depth 1 https://github.com/theos/sdks.git /tmp/sdks
+          git clone --depth 1 https://github.com/mtshare/sdks.git /tmp/sdks
           cp -r /tmp/sdks/iPhoneOS9.3.sdk $THEOS/sdks/
           rm -rf /tmp/sdks
 
