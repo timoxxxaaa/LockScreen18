@@ -1,0 +1,9 @@
+Package: com.timoxxxaaa.lockscreen18
+Name: LockScreen18
+Version: 1.0.1
+Architecture: iphoneos-arm
+Description: iOS 18 inspired lock screen for iOS 7 – 9.3.6
+Maintainer: Timoxxxaaa
+Author: Timoxxxaaa
+Section: Tweaks
+Depends: mobilesubstrate (>= 0.9.5000)
