@@ -15,12 +15,22 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y fakeroot git perl clang llvm lld build-essential curl unzip zip
+          sudo apt-get install -y fakeroot git perl clang llvm lld build-essential curl unzip zip libtinfo5 xz-utils
 
       - name: Install Theos
         run: |
           export THEOS=~/theos
           git clone --recursive https://github.com/theos/theos.git $THEOS
+
+      - name: Install toolchain
+        run: |
+          export THEOS=~/theos
+          curl -LO https://github.com/sbingner/llvm-project/releases/download/v16.0.0-1/linux-ios-arm64e-clang-toolchain.tar.lzma
+          TMP=$(mktemp -d)
+          tar --lzma -xvf linux-ios-arm64e-clang-toolchain.tar.lzma -C $TMP
+          mkdir -p $THEOS/toolchain/linux/iphone
+          mv $TMP/ios-arm64e-clang-toolchain/* $THEOS/toolchain/linux/iphone/
+          rm -rf linux-ios-arm64e-clang-toolchain.tar.lzma $TMP
 
       - name: Install SDK
         run: |
