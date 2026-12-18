@@ -29,6 +29,7 @@
 @end
 
 @interface SpringBoard : UIApplication
++ (void)ls_updateCharge;
 @end
 
 static UIPageControl *customPageControl = nil;
