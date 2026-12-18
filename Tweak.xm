@@ -1,4 +1,5 @@
 #import <UIKit/UIKit.h>
+#import <QuartzCore/QuartzCore.h>
 
 @interface SBFLockScreenDateView : UIView
 @end
@@ -33,82 +34,103 @@
 static UIPageControl *customPageControl = nil;
 static UIImageView *topLockIconView = nil;
 static UILabel *pressHomeLabel = nil;
+static UILabel *chargeLabel = nil;
+static BOOL gSlideHidden = NO;
+
+static void LSStartChargeTimer(void);
 
 static UIImage *LSLockIconImage(void) {
     CGSize size = CGSizeMake(24.0, 28.0);
     UIGraphicsBeginImageContextWithOptions(size, NO, 0.0);
     CGContextRef ctx = UIGraphicsGetCurrentContext();
-
     [[UIColor whiteColor] setStroke];
     CGContextSetLineWidth(ctx, 1.8);
-
-    // shackle
     UIBezierPath *shackle = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(6.0, 2.0, 12.0, 12.0) cornerRadius:6.0];
     [shackle setLineWidth:1.8];
     [shackle stroke];
-
-    // body
     UIBezierPath *body = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(3.0, 12.0, 18.0, 14.0) cornerRadius:3.0];
     [[UIColor whiteColor] setFill];
     [body fill];
-
     UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
     return image;
+}
+
+static UIView *LSScreenContainer(UIView *fallback) {
+    UIWindow *win = fallback.window;
+    if (!win) {
+        for (UIWindow *w in [UIApplication sharedApplication].windows) {
+            if (w.isKeyWindow) {
+                win = w;
+                break;
+            }
+        }
+    }
+    return win ?: fallback;
 }
 
 %hook SBFLockScreenDateView
 
 - (void)layoutSubviews {
     %orig;
-
     UILabel *dateLabel = [self valueForKey:@"_dateLabel"];
     UILabel *timeLabel = nil;
-
     for (UIView *sub in self.subviews) {
         if ([sub isKindOfClass:[UILabel class]]) {
             UILabel *label = (UILabel *)sub;
-            if (label != dateLabel) {
-                CGFloat fontSize = label.font.pointSize;
-                if (fontSize > 40.0) {
-                    timeLabel = label;
-                }
+            if (label != dateLabel && label.font.pointSize > 40.0) {
+                timeLabel = label;
             }
         }
     }
-
     if (!timeLabel) {
         timeLabel = [self valueForKey:@"_timeLabel"];
     }
-
+    CGFloat w = CGRectGetWidth(self.bounds);
     if (timeLabel) {
-        CGRect frame = timeLabel.frame;
-        frame.origin.y -= 30.0;
-        timeLabel.frame = frame;
-
         if ([UIFont respondsToSelector:@selector(systemFontOfSize:weight:)]) {
-            timeLabel.font = [UIFont systemFontOfSize:95.0 weight:UIFontWeightBold];
+            timeLabel.font = [UIFont systemFontOfSize:96.0 weight:UIFontWeightBold];
         } else {
-            timeLabel.font = [UIFont boldSystemFontOfSize:95.0];
+            timeLabel.font = [UIFont boldSystemFontOfSize:96.0];
         }
+        timeLabel.textAlignment = NSTextAlignmentCenter;
+        timeLabel.frame = CGRectMake(0.0, 88.0, w, 104.0);
     }
-
     if (dateLabel) {
-        CGRect frame = dateLabel.frame;
-        frame.origin.y += 87.0;
-        dateLabel.frame = frame;
+        dateLabel.textAlignment = NSTextAlignmentCenter;
+        if ([UIFont respondsToSelector:@selector(systemFontOfSize:weight:)]) {
+            dateLabel.font = [UIFont systemFontOfSize:17.0 weight:UIFontWeightSemibold];
+        } else {
+            dateLabel.font = [UIFont boldSystemFontOfSize:17.0];
+        }
+        dateLabel.frame = CGRectMake(0.0, 56.0, w, 24.0);
     }
-
+    if (!chargeLabel) {
+        chargeLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+        chargeLabel.textColor = [[UIColor whiteColor] colorWithAlphaComponent:0.85];
+        chargeLabel.textAlignment = NSTextAlignmentCenter;
+        if ([UIFont respondsToSelector:@selector(systemFontOfSize:weight:)]) {
+            chargeLabel.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightMedium];
+        } else {
+            chargeLabel.font = [UIFont boldSystemFontOfSize:14.0];
+        }
+        chargeLabel.text = @"Заряд: --%";
+        [self addSubview:chargeLabel];
+        LSStartChargeTimer();
+    }
+    chargeLabel.frame = CGRectMake(0.0, 198.0, w, 18.0);
+    UIView *container = LSScreenContainer(self);
     if (!topLockIconView) {
         topLockIconView = [[UIImageView alloc] initWithImage:LSLockIconImage()];
         topLockIconView.contentMode = UIViewContentModeScaleAspectFit;
         topLockIconView.alpha = 0.9;
-        [self.superview addSubview:topLockIconView];
+        [container addSubview:topLockIconView];
     }
-
-    CGFloat centerX = CGRectGetMidX(self.superview.bounds);
-    topLockIconView.frame = CGRectMake(centerX - 12.0, 18.0, 24.0, 28.0);
-
+    if (topLockIconView.superview != container) {
+        [container addSubview:topLockIconView];
+    }
+    CGFloat cx = CGRectGetMidX(container.bounds);
+    topLockIconView.frame = CGRectMake(cx - 12.0, 18.0, 24.0, 28.0);
     if (!customPageControl) {
         customPageControl = [[UIPageControl alloc] initWithFrame:CGRectZero];
         customPageControl.numberOfPages = 3;
@@ -116,11 +138,14 @@ static UIImage *LSLockIconImage(void) {
         customPageControl.pageIndicatorTintColor = [[UIColor whiteColor] colorWithAlphaComponent:0.35];
         customPageControl.currentPageIndicatorTintColor = [UIColor whiteColor];
         customPageControl.userInteractionEnabled = NO;
-        [self.superview addSubview:customPageControl];
+        [container addSubview:customPageControl];
     }
-
-    CGFloat pageY = CGRectGetMaxY(self.superview.bounds) - 90.0;
-    customPageControl.frame = CGRectMake(0.0, pageY, CGRectGetWidth(self.superview.bounds), 20.0);
+    if (customPageControl.superview != container) {
+        [container addSubview:customPageControl];
+    }
+    CGFloat cw = CGRectGetWidth(container.bounds);
+    CGFloat ch = CGRectGetHeight(container.bounds);
+    customPageControl.frame = CGRectMake(0.0, ch - 90.0, cw, 20.0);
 }
 
 %end
@@ -131,19 +156,36 @@ static UIImage *LSLockIconImage(void) {
     %orig;
     self.hidden = YES;
     self.alpha = 0.0;
-
+    UIView *sliderContainer = self.superview;
+    if (sliderContainer && sliderContainer != self.window) {
+        sliderContainer.hidden = YES;
+    }
+    UIView *container = LSScreenContainer(self);
     if (!pressHomeLabel) {
         pressHomeLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-        pressHomeLabel.text = @"slide to unlock";
+        pressHomeLabel.text = @"Нажмите кнопку «Домой», чтобы разблокировать";
         pressHomeLabel.textColor = [[UIColor whiteColor] colorWithAlphaComponent:0.85];
         pressHomeLabel.textAlignment = NSTextAlignmentCenter;
-        pressHomeLabel.font = [UIFont systemFontOfSize:16.0];
-        [self.superview addSubview:pressHomeLabel];
+        if ([UIFont respondsToSelector:@selector(systemFontOfSize:weight:)]) {
+            pressHomeLabel.font = [UIFont systemFontOfSize:16.0 weight:UIFontWeightMedium];
+        } else {
+            pressHomeLabel.font = [UIFont boldSystemFontOfSize:16.0];
+        }
+        pressHomeLabel.numberOfLines = 2;
+        pressHomeLabel.adjustsFontSizeToFitWidth = YES;
+        pressHomeLabel.minimumScaleFactor = 0.7;
+        [container addSubview:pressHomeLabel];
     }
-
-    CGFloat width = CGRectGetWidth(self.superview.bounds);
-    CGFloat height = CGRectGetHeight(self.superview.bounds);
-    pressHomeLabel.frame = CGRectMake(0.0, height - 45.0, width, 22.0);
+    if (pressHomeLabel.superview != container) {
+        [container addSubview:pressHomeLabel];
+    }
+    CGFloat w = CGRectGetWidth(container.bounds);
+    CGFloat h = CGRectGetHeight(container.bounds);
+    pressHomeLabel.frame = CGRectMake(8.0, h - 58.0, w - 16.0, 44.0);
+    if (!gSlideHidden) {
+        gSlideHidden = YES;
+        LSStartChargeTimer();
+    }
 }
 
 %end
@@ -152,12 +194,15 @@ static UIImage *LSLockIconImage(void) {
 
 - (void)layoutSubviews {
     %orig;
-
-    if (pressHomeLabel && pressHomeLabel.superview != self) {
-        [self addSubview:pressHomeLabel];
-        CGFloat width = CGRectGetWidth(self.bounds);
-        CGFloat height = CGRectGetHeight(self.bounds);
-        pressHomeLabel.frame = CGRectMake(0.0, height - 45.0, width, 22.0);
+    UIView *container = LSScreenContainer(self);
+    if (pressHomeLabel && pressHomeLabel.superview != container) {
+        [container addSubview:pressHomeLabel];
+    }
+    if (customPageControl && customPageControl.superview != container) {
+        [container addSubview:customPageControl];
+    }
+    if (topLockIconView && topLockIconView.superview != container) {
+        [container addSubview:topLockIconView];
     }
 }
 
@@ -165,14 +210,25 @@ static UIImage *LSLockIconImage(void) {
 
 %hook SpringBoard
 
++ (void)ls_updateCharge {
+    UIDevice *dev = [UIDevice currentDevice];
+    dev.batteryMonitoringEnabled = YES;
+    float level = dev.batteryLevel * 100.0f;
+    if (level < 0) level = 0;
+    if (chargeLabel) {
+        chargeLabel.text = [NSString stringWithFormat:@"Заряд: %.0f%%", level];
+    }
+}
+
 - (void)_menuButtonDown:(id)arg1 {
     SBLockScreenManager *manager = [%c(SBLockScreenManager) sharedInstance];
     if (manager && manager.isUILocked) {
         UIView *view = manager.lockScreenViewController.view;
-        [UIView animateWithDuration:0.15 animations:^{
-            view.transform = CGAffineTransformMakeScale(0.96, 0.96);
-            view.alpha = 0.85;
+        [UIView animateWithDuration:0.12 animations:^{
+            view.transform = CGAffineTransformMakeScale(0.97, 0.97);
+            view.alpha = 0.9;
         } completion:^(BOOL finished) {
+            [manager unlockUIFromSource:0 withOptions:nil];
             [UIView animateWithDuration:0.15 animations:^{
                 view.transform = CGAffineTransformIdentity;
                 view.alpha = 1.0;
@@ -183,3 +239,14 @@ static UIImage *LSLockIconImage(void) {
 }
 
 %end
+
+static void LSStartChargeTimer(void) {
+    static NSTimer *t = nil;
+    if (t) return;
+    t = [NSTimer scheduledTimerWithTimeInterval:1.0
+                                         target:[SpringBoard class]
+                                       selector:@selector(ls_updateCharge)
+                                       userInfo:nil
+                                        repeats:YES];
+    [SpringBoard ls_updateCharge];
+}
