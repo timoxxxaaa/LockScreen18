@@ -7,7 +7,7 @@ include $(THEOS)/makefiles/common.mk
 TWEAK_NAME = LockScreen18
 
 LockScreen18_FILES = Tweak.xm
-LockScreen18_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -mdisable-tail-calls
+LockScreen18_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -fno-optimize-sibling-calls
 LockScreen18_FRAMEWORKS = UIKit CoreGraphics QuartzCore
 LockScreen18_USE_MODULES = 0
 
