@@ -7,7 +7,7 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
 
     steps:
       - uses: actions/checkout@v4
@@ -15,16 +15,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y fakeroot git perl clang llvm lld build-essential curl unzip zip xz-utils libncurses6 libxml2
-          # old toolchain compatibility
-          TINFO=$(find /usr/lib /lib -name "libtinfo.so.6*" 2>/dev/null | head -n1)
-          if [ -n "$TINFO" ]; then
-            sudo ln -sf "$TINFO" "$(dirname "$TINFO")/libtinfo.so.5"
-          fi
-          XML2=$(find /usr/lib /lib -name "libxml2.so.*" 2>/dev/null | head -n1)
-          if [ -n "$XML2" ]; then
-            sudo ln -sf "$XML2" "$(dirname "$XML2")/libxml2.so.2"
-          fi
+          sudo apt-get install -y fakeroot git perl clang llvm lld build-essential curl unzip zip xz-utils libncurses5 libxml2
 
       - name: Install Theos
         run: |
