@@ -18,6 +18,7 @@
 @property (readonly) BOOL isUILocked;
 @property (nonatomic, readonly) SBLockScreenViewController *lockScreenViewController;
 - (void)unlockUIFromSource:(int)source withOptions:(id)options;
+- (void)presentTodayViewAnimated:(BOOL)animated;
 @end
 
 @interface SBBacklightController : NSObject
@@ -28,9 +29,16 @@
 @interface _UIGlintyStringView : UIView
 @end
 
+@interface SBLockScreenPasscodeView : UIView
+@end
+
+@interface SBUIPasscodeLockViewWithKeypad : UIView
+@end
+
 @interface LSCameraTarget : NSObject
 - (void)tap;
-- (void)swipeRight:(UISwipeGestureRecognizer *)g;
+- (void)swipeCamera:(UISwipeGestureRecognizer *)g;
+- (void)swipeToday:(UISwipeGestureRecognizer *)g;
 @end
 
 @interface LSTimerTarget : NSObject
@@ -44,13 +52,17 @@ static UIButton *cameraButton = nil;
 static UILabel *chargeLabel = nil;
 static LSCameraTarget *gCameraTarget = nil;
 static LSTimerTarget *gTimerTarget = nil;
-static UISwipeGestureRecognizer *gSwipeRecognizer = nil;
+static UISwipeGestureRecognizer *gSwipeCameraRight = nil;
+static UISwipeGestureRecognizer *gSwipeCameraUp = nil;
+static UISwipeGestureRecognizer *gSwipeTodayLeft = nil;
 static BOOL gChargingTimerStarted = NO;
 static BOOL gUnlocking = NO;
+static BOOL gPasscodeVisible = NO;
 
 static void LSUpdateCharge(void);
 static void LSEnsureOverlays(UIView *container);
 static void LSSetLockOverlayHidden(BOOL hidden);
+static void LSSetPasscodeVisible(BOOL visible);
 
 static UIImage *LSLockIconImage(void) {
     CGSize size = CGSizeMake(12.0, 15.0);
@@ -73,17 +85,16 @@ static UIImage *LSCameraIconImage(void) {
     CGSize size = CGSizeMake(18.0, 14.0);
     UIGraphicsBeginImageContextWithOptions(size, NO, 0.0);
     CGContextRef ctx = UIGraphicsGetCurrentContext();
-    [[UIColor whiteColor] setStroke];
-    CGContextSetLineWidth(ctx, 1.2);
-    UIBezierPath *body = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(1.5, 3.5, 15.0, 9.0) cornerRadius:2.0];
-    [body setLineWidth:1.2];
-    [body stroke];
-    UIBezierPath *top = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(6.0, 1.5, 6.0, 2.5) cornerRadius:1.0];
-    [top setLineWidth:1.2];
-    [top stroke];
-    UIBezierPath *lens = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(7.0, 5.2, 4.5, 4.5)];
-    [lens setLineWidth:1.2];
-    [lens stroke];
+    [[UIColor whiteColor] setFill];
+    UIBezierPath *body = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(1.0, 3.5, 16.0, 9.5) cornerRadius:2.0];
+    [body fill];
+    UIBezierPath *top = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(5.5, 1.5, 7.0, 3.0) cornerRadius:1.0];
+    [top fill];
+    CGContextSetBlendMode(ctx, kCGBlendModeClear);
+    UIBezierPath *lens = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(7.0, 5.0, 5.0, 5.0)];
+    [lens fill];
+    UIBezierPath *flash = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(13.5, 5.0, 1.8, 1.8)];
+    [flash fill];
     UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
     return image;
@@ -112,6 +123,15 @@ static void LSUpdateCharge(void) {
     }
 }
 
+static void LSSetPasscodeVisible(BOOL visible) {
+    gPasscodeVisible = visible;
+    BOOL hideBottom = visible || gUnlocking;
+    if (pressHomeLabel) pressHomeLabel.hidden = hideBottom;
+    if (customPageControl) customPageControl.hidden = hideBottom;
+    if (cameraButton) cameraButton.hidden = hideBottom;
+    if (chargeLabel) chargeLabel.hidden = hideBottom;
+}
+
 static void LSSetLockOverlayHidden(BOOL hidden) {
     if (pressHomeLabel) pressHomeLabel.hidden = hidden;
     if (customPageControl) customPageControl.hidden = hidden;
@@ -125,15 +145,17 @@ static void LSEnsureOverlays(UIView *container) {
     CGFloat w = CGRectGetWidth(container.bounds);
     CGFloat h = CGRectGetHeight(container.bounds);
     CGFloat cx = CGRectGetMidX(container.bounds);
+    BOOL hideBottom = gPasscodeVisible || gUnlocking;
     if (!topLockIconView) {
         topLockIconView = [[UIImageView alloc] initWithImage:LSLockIconImage()];
         topLockIconView.contentMode = UIViewContentModeScaleAspectFit;
-        topLockIconView.alpha = 0.9;
+        topLockIconView.alpha = 0.95;
     }
     if (topLockIconView.superview != container) {
         [container addSubview:topLockIconView];
     }
-    topLockIconView.frame = CGRectMake(cx - 6.0, 14.0, 12.0, 15.0);
+    topLockIconView.frame = CGRectMake(cx - 6.0, 2.0, 12.0, 15.0);
+    topLockIconView.hidden = gUnlocking;
     if (!customPageControl) {
         customPageControl = [[UIPageControl alloc] initWithFrame:CGRectZero];
         customPageControl.numberOfPages = 2;
@@ -146,6 +168,7 @@ static void LSEnsureOverlays(UIView *container) {
         [container addSubview:customPageControl];
     }
     customPageControl.frame = CGRectMake(cx - 30.0, h - 92.0, 34.0, 20.0);
+    customPageControl.hidden = hideBottom;
     if (!cameraButton) {
         cameraButton = [UIButton buttonWithType:UIButtonTypeCustom];
         [cameraButton setImage:LSCameraIconImage() forState:UIControlStateNormal];
@@ -159,6 +182,7 @@ static void LSEnsureOverlays(UIView *container) {
         [container addSubview:cameraButton];
     }
     cameraButton.frame = CGRectMake(cx + 12.0, h - 93.0, 26.0, 22.0);
+    cameraButton.hidden = hideBottom;
     if (!pressHomeLabel) {
         pressHomeLabel = [[UILabel alloc] initWithFrame:CGRectZero];
         pressHomeLabel.text = @"Нажмите кнопку «Домой», чтобы разблокировать";
@@ -177,22 +201,31 @@ static void LSEnsureOverlays(UIView *container) {
         [container addSubview:pressHomeLabel];
     }
     pressHomeLabel.frame = CGRectMake(8.0, h - 68.0, w - 16.0, 40.0);
-    if (!chargeLabel) {
-        chargeLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-        chargeLabel.textColor = [[UIColor whiteColor] colorWithAlphaComponent:0.85];
-        chargeLabel.textAlignment = NSTextAlignmentCenter;
-        if ([UIFont respondsToSelector:@selector(systemFontOfSize:weight:)]) {
-            chargeLabel.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightMedium];
-        } else {
-            chargeLabel.font = [UIFont boldSystemFontOfSize:14.0];
-        }
-        chargeLabel.text = @"Заряд: --%";
+    pressHomeLabel.hidden = hideBottom;
+    if (!gCameraTarget) {
+        gCameraTarget = [[LSCameraTarget alloc] init];
     }
-    if (chargeLabel.superview != container) {
-        [container addSubview:chargeLabel];
+    if (!gSwipeCameraRight) {
+        gSwipeCameraRight = [[UISwipeGestureRecognizer alloc] initWithTarget:gCameraTarget action:@selector(swipeCamera:)];
+        gSwipeCameraRight.direction = UISwipeGestureRecognizerDirectionRight;
     }
-    chargeLabel.frame = CGRectMake(0.0, 210.0, w, 18.0);
-    LSUpdateCharge();
+    if (!gSwipeCameraUp) {
+        gSwipeCameraUp = [[UISwipeGestureRecognizer alloc] initWithTarget:gCameraTarget action:@selector(swipeCamera:)];
+        gSwipeCameraUp.direction = UISwipeGestureRecognizerDirectionUp;
+    }
+    if (!gSwipeTodayLeft) {
+        gSwipeTodayLeft = [[UISwipeGestureRecognizer alloc] initWithTarget:gCameraTarget action:@selector(swipeToday:)];
+        gSwipeTodayLeft.direction = UISwipeGestureRecognizerDirectionLeft;
+    }
+    if (gSwipeCameraRight.view != container) {
+        [container addGestureRecognizer:gSwipeCameraRight];
+    }
+    if (gSwipeCameraUp.view != container) {
+        [container addGestureRecognizer:gSwipeCameraUp];
+    }
+    if (gSwipeTodayLeft.view != container) {
+        [container addGestureRecognizer:gSwipeTodayLeft];
+    }
     if (!gChargingTimerStarted) {
         gChargingTimerStarted = YES;
         if (!gTimerTarget) {
@@ -204,27 +237,39 @@ static void LSEnsureOverlays(UIView *container) {
                                        userInfo:nil
                                         repeats:YES];
     }
-    if (!gSwipeRecognizer) {
-        if (!gCameraTarget) {
-            gCameraTarget = [[LSCameraTarget alloc] init];
-        }
-        gSwipeRecognizer = [[UISwipeGestureRecognizer alloc] initWithTarget:gCameraTarget action:@selector(swipeRight:)];
-        gSwipeRecognizer.direction = UISwipeGestureRecognizerDirectionRight;
-    }
-    if (gSwipeRecognizer.view != container) {
-        [container addGestureRecognizer:gSwipeRecognizer];
-    }
 }
 
 @implementation LSCameraTarget
 - (void)tap {
+    if (gPasscodeVisible || gUnlocking) return;
     SBLockScreenManager *manager = [%c(SBLockScreenManager) sharedInstance];
     if (manager && manager.lockScreenViewController) {
         [manager.lockScreenViewController activateCamera];
     }
 }
-- (void)swipeRight:(UISwipeGestureRecognizer *)g {
-    [self tap];
+- (void)swipeCamera:(UISwipeGestureRecognizer *)g {
+    if (gPasscodeVisible || gUnlocking) return;
+    SBLockScreenManager *manager = [%c(SBLockScreenManager) sharedInstance];
+    if (manager && manager.lockScreenViewController) {
+        UIView *v = manager.lockScreenViewController.view;
+        [UIView animateWithDuration:0.18 animations:^{
+            v.transform = CGAffineTransformMakeTranslation(0.0, -40.0);
+        } completion:^(BOOL finished) {
+            [manager.lockScreenViewController activateCamera];
+            [UIView animateWithDuration:0.2 animations:^{
+                v.transform = CGAffineTransformIdentity;
+            }];
+        }];
+    }
+}
+- (void)swipeToday:(UISwipeGestureRecognizer *)g {
+    if (gPasscodeVisible || gUnlocking) return;
+    SBLockScreenManager *manager = [%c(SBLockScreenManager) sharedInstance];
+    if (manager) {
+        if ([manager respondsToSelector:@selector(presentTodayViewAnimated:)]) {
+            [manager presentTodayViewAnimated:YES];
+        }
+    }
 }
 @end
 
@@ -238,6 +283,44 @@ static void LSEnsureOverlays(UIView *container) {
 
 - (void)layoutSubviews {
     %orig;
+    UILabel *dateLabel = [self valueForKey:@"_dateLabel"];
+    UILabel *timeLabel = nil;
+    for (UIView *sub in self.subviews) {
+        if ([sub isKindOfClass:[UILabel class]]) {
+            UILabel *label = (UILabel *)sub;
+            if (label != dateLabel && label != chargeLabel && label.font.pointSize > 40.0) {
+                timeLabel = label;
+            }
+        }
+    }
+    if (!timeLabel) {
+        timeLabel = [self valueForKey:@"_timeLabel"];
+    }
+    if (!chargeLabel) {
+        chargeLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+        chargeLabel.textColor = [[UIColor whiteColor] colorWithAlphaComponent:0.85];
+        chargeLabel.textAlignment = NSTextAlignmentCenter;
+        if ([UIFont respondsToSelector:@selector(systemFontOfSize:weight:)]) {
+            chargeLabel.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightMedium];
+        } else {
+            chargeLabel.font = [UIFont boldSystemFontOfSize:14.0];
+        }
+        chargeLabel.text = @"Заряд: --%";
+        [self addSubview:chargeLabel];
+    }
+    if (chargeLabel.superview != self) {
+        [self addSubview:chargeLabel];
+    }
+    CGFloat w = CGRectGetWidth(self.bounds);
+    CGFloat y = 140.0;
+    if (timeLabel) {
+        y = CGRectGetMaxY(timeLabel.frame) + 6.0;
+    } else if (dateLabel) {
+        y = CGRectGetMaxY(dateLabel.frame) + 4.0;
+    }
+    chargeLabel.frame = CGRectMake(0.0, y, w, 18.0);
+    chargeLabel.hidden = gPasscodeVisible || gUnlocking;
+    LSUpdateCharge();
     UIView *container = LSScreenContainer(self);
     LSEnsureOverlays(container);
 }
@@ -270,13 +353,55 @@ static void LSEnsureOverlays(UIView *container) {
 
 %end
 
+%hook SBLockScreenPasscodeView
+
+- (void)layoutSubviews {
+    %orig;
+    LSSetPasscodeVisible(self.window != nil && !self.hidden);
+}
+
+- (void)didMoveToWindow {
+    %orig;
+    LSSetPasscodeVisible(self.window != nil && !self.hidden);
+}
+
+- (void)willMoveToWindow:(UIWindow *)newWindow {
+    %orig;
+    if (newWindow == nil) {
+        LSSetPasscodeVisible(NO);
+    }
+}
+
+%end
+
+%hook SBUIPasscodeLockViewWithKeypad
+
+- (void)layoutSubviews {
+    %orig;
+    LSSetPasscodeVisible(self.window != nil && !self.hidden);
+}
+
+- (void)didMoveToWindow {
+    %orig;
+    LSSetPasscodeVisible(self.window != nil && !self.hidden);
+}
+
+- (void)willMoveToWindow:(UIWindow *)newWindow {
+    %orig;
+    if (newWindow == nil) {
+        LSSetPasscodeVisible(NO);
+    }
+}
+
+%end
+
 %hook SpringBoard
 
 - (void)_menuButtonDown:(id)arg1 {
     SBLockScreenManager *manager = [%c(SBLockScreenManager) sharedInstance];
     SBBacklightController *backlight = [%c(SBBacklightController) sharedInstance];
     BOOL screenOn = backlight ? backlight.screenIsOn : YES;
-    if (screenOn && manager && manager.isUILocked && !gUnlocking) {
+    if (!gPasscodeVisible && screenOn && manager && manager.isUILocked && !gUnlocking) {
         gUnlocking = YES;
         UIView *view = manager.lockScreenViewController.view;
         [UIView animateWithDuration:0.12 animations:^{
@@ -305,12 +430,14 @@ static void LSEnsureOverlays(UIView *container) {
 - (void)lockScreenViewControllerDidDismiss:(id)arg1 {
     %orig;
     gUnlocking = NO;
+    gPasscodeVisible = NO;
     LSSetLockOverlayHidden(YES);
 }
 
 - (void)lockScreenViewControllerWillPresent:(id)arg1 {
     %orig;
     gUnlocking = NO;
+    gPasscodeVisible = NO;
     LSSetLockOverlayHidden(NO);
     UIView *container = nil;
     for (UIWindow *w in [UIApplication sharedApplication].windows) {
