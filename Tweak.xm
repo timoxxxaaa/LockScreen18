@@ -310,9 +310,11 @@ static void LSStartPressHomePulse(void) {
 
 static void LSEnsureOverlays(UIView *container) {
     if (!container) return;
-    if (!LSIsLockedNow() || gUnlocking) {
+    if (!LSIsLockedNow() || gUnlocking || gCameraVisible || gPasscodeVisible) {
         LSSetOverlaysHidden(YES);
-        LSHideLockScreenSystemUI(YES);
+        if (!LSIsLockedNow() || gUnlocking) {
+            LSHideLockScreenSystemUI(YES);
+        }
         return;
     }
     CGFloat w = CGRectGetWidth(container.bounds);
@@ -329,7 +331,7 @@ static void LSEnsureOverlays(UIView *container) {
     LSSetLockIconUnlocked(NO);
     if (topLockIconView.superview != container) [container addSubview:topLockIconView];
     topLockIconView.frame = CGRectMake(cx - 6.0, 2.0, 12.0, 15.0);
-    topLockIconView.hidden = gPasscodeVisible || gCameraVisible || gUnlocking;
+    topLockIconView.hidden = NO;
     if (!customPageControl) {
         customPageControl = [[UIPageControl alloc] initWithFrame:CGRectZero];
         customPageControl.numberOfPages = 2;
@@ -341,7 +343,7 @@ static void LSEnsureOverlays(UIView *container) {
     customPageControl.currentPage = 1;
     if (customPageControl.superview != container) [container addSubview:customPageControl];
     customPageControl.frame = CGRectMake(cx - 17.0, h - 31.0, 34.0, 20.0);
-    customPageControl.hidden = gPasscodeVisible || gCameraVisible || gUnlocking;
+    customPageControl.hidden = NO;
     if (!pressHomeLabel) {
         pressHomeLabel = [[UILabel alloc] initWithFrame:CGRectZero];
         pressHomeLabel.text = @"Нажмите кнопку «Домой»,\nчтобы разблокировать";
@@ -360,7 +362,7 @@ static void LSEnsureOverlays(UIView *container) {
     }
     if (pressHomeLabel.superview != container) [container addSubview:pressHomeLabel];
     pressHomeLabel.frame = CGRectMake(8.0, h - 76.0, w - 16.0, 40.0);
-    pressHomeLabel.hidden = gPasscodeVisible || gCameraVisible || gUnlocking;
+    pressHomeLabel.hidden = NO;
 }
 
 static void LSQueueBootEnsure(void) {
@@ -389,6 +391,10 @@ static void LSQueueBootEnsure(void) {
     self.alpha = 0.0;
     self.userInteractionEnabled = NO;
     LSDisableSliderContainer(self);
+    if (!gCameraVisible && !gPasscodeVisible) {
+        UIView *container = LSScreenContainer(self);
+        LSEnsureOverlays(container);
+    }
 }
 - (void)didMoveToWindow {
     %orig;
@@ -396,6 +402,10 @@ static void LSQueueBootEnsure(void) {
     self.alpha = 0.0;
     self.userInteractionEnabled = NO;
     LSDisableSliderContainer(self);
+    if (!gCameraVisible && !gPasscodeVisible) {
+        UIView *container = LSScreenContainer(self);
+        LSEnsureOverlays(container);
+    }
 }
 %end
 %end
@@ -426,7 +436,7 @@ static void LSQueueBootEnsure(void) {
     %orig;
     gDateView = self;
     self.clipsToBounds = NO;
-    if (!LSIsLockedNow() || gUnlocking) {
+    if (!LSIsLockedNow() || gUnlocking || gCameraVisible || gPasscodeVisible) {
         LSSetOverlaysHidden(YES);
         return;
     }
@@ -441,7 +451,7 @@ static void LSQueueBootEnsure(void) {
 - (void)didMoveToWindow {
     %orig;
     gDateView = self;
-    if (LSIsLockedNow()) {
+    if (LSIsLockedNow() && !gCameraVisible && !gPasscodeVisible) {
         UIView *container = LSScreenContainer(self);
         LSEnsureOverlays(container);
         LSSetOverlaysHidden(NO);
@@ -453,6 +463,10 @@ static void LSQueueBootEnsure(void) {
 %hook SBLockScreenView
 - (void)layoutSubviews {
     %orig;
+    if (gCameraVisible || gPasscodeVisible) {
+        LSSetOverlaysHidden(YES);
+        return;
+    }
     UIView *container = LSScreenContainer(self);
     LSEnsureOverlays(container);
     UIView *root = gLockVC ? gLockVC.view : self;
@@ -464,6 +478,10 @@ static void LSQueueBootEnsure(void) {
 - (void)viewDidLayoutSubviews {
     %orig;
     gLockVC = (SBLockScreenViewController *)self;
+    if (gCameraVisible || gPasscodeVisible) {
+        LSSetOverlaysHidden(YES);
+        return;
+    }
     UIView *container = LSScreenContainer(self.view);
     LSEnsureOverlays(container);
     LSRepositionBattery(self.view, gDateView);
@@ -485,7 +503,7 @@ static void LSQueueBootEnsure(void) {
 - (void)viewWillAppear:(BOOL)animated {
     %orig;
     gLockVC = (SBLockScreenViewController *)self;
-    if (LSIsLockedNow()) {
+    if (LSIsLockedNow() && !gCameraVisible && !gPasscodeVisible) {
         LSHideLockScreenSystemUI(NO);
         UIView *container = LSScreenContainer(self.view);
         LSEnsureOverlays(container);
@@ -579,6 +597,10 @@ static void LSQueueBootEnsure(void) {
         return;
     }
     if (!manager) {
+        %orig;
+        return;
+    }
+    if (gCameraVisible || gPasscodeVisible) {
         %orig;
         return;
     }
