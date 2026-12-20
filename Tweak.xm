@@ -44,6 +44,8 @@
 static UIPageControl *customPageControl = nil;
 static UIImageView *topLockIconView = nil;
 static UILabel *pressHomeLabel = nil;
+static UIImage *gLockedImage = nil;
+static UIImage *gUnlockedImage = nil;
 static __weak UIView *gDateView = nil;
 static __weak SBLockScreenViewController *gLockVC = nil;
 static BOOL gUnlocking = NO;
@@ -59,6 +61,8 @@ static BOOL LSIsLockedNow(void);
 static void LSRepositionBattery(UIView *root, UIView *dateView);
 static void LSDisableSliderContainer(UIView *sliderView);
 static void LSQueueBootEnsure(void);
+static void LSStartPressHomePulse(void);
+static void LSSetLockIconUnlocked(BOOL unlocked);
 
 static id LSSafeValue(id obj, NSString *key) {
     if (!obj || !key.length) return nil;
@@ -82,23 +86,41 @@ static NSString *LSLabelText(UILabel *label) {
     return nil;
 }
 
-static UIImage *LSLockIconImage(void) {
+static UIImage *LSLockIconImage(BOOL unlocked) {
     CGSize size = CGSizeMake(12.0, 15.0);
     UIGraphicsBeginImageContextWithOptions(size, NO, 0.0);
     CGContextRef ctx = UIGraphicsGetCurrentContext();
     if (ctx) {
         [[UIColor whiteColor] setStroke];
-        CGContextSetLineWidth(ctx, 1.2);
-        UIBezierPath *shackle = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(3.0, 1.0, 6.0, 7.0) cornerRadius:3.0];
-        shackle.lineWidth = 1.2;
+        CGContextSetLineWidth(ctx, 1.25);
+        UIBezierPath *shackle = [UIBezierPath bezierPath];
+        if (unlocked) {
+            [shackle moveToPoint:CGPointMake(3.2, 6.8)];
+            [shackle addLineToPoint:CGPointMake(3.2, 4.2)];
+            [shackle addArcWithCenter:CGPointMake(6.0, 4.2) radius:2.8 startAngle:M_PI endAngle:0.0 clockwise:YES];
+            [shackle addLineToPoint:CGPointMake(8.8, 2.8)];
+        } else {
+            [shackle moveToPoint:CGPointMake(3.0, 6.8)];
+            [shackle addLineToPoint:CGPointMake(3.0, 4.2)];
+            [shackle addArcWithCenter:CGPointMake(6.0, 4.2) radius:3.0 startAngle:M_PI endAngle:0.0 clockwise:YES];
+            [shackle addLineToPoint:CGPointMake(9.0, 6.8)];
+        }
+        [shackle setLineWidth:1.25];
         [shackle stroke];
-        UIBezierPath *body = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(1.0, 6.5, 10.0, 7.5) cornerRadius:1.8];
+        UIBezierPath *body = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(1.5, 6.5, 9.0, 7.0) cornerRadius:1.8];
         [[UIColor whiteColor] setFill];
         [body fill];
     }
     UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
     return image;
+}
+
+static void LSSetLockIconUnlocked(BOOL unlocked) {
+    if (!topLockIconView) return;
+    if (!gLockedImage) gLockedImage = LSLockIconImage(NO);
+    if (!gUnlockedImage) gUnlockedImage = LSLockIconImage(YES);
+    topLockIconView.image = unlocked ? gUnlockedImage : gLockedImage;
 }
 
 static UIView *LSScreenContainer(UIView *fallback) {
@@ -274,6 +296,18 @@ static void LSSetPasscodeVisible(BOOL visible) {
     }
 }
 
+static void LSStartPressHomePulse(void) {
+    if (!pressHomeLabel) return;
+    CABasicAnimation *anim = [CABasicAnimation animationWithKeyPath:@"opacity"];
+    anim.fromValue = @0.95;
+    anim.toValue = @0.65;
+    anim.duration = 0.9;
+    anim.autoreverses = YES;
+    anim.repeatCount = HUGE_VALF;
+    anim.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+    [pressHomeLabel.layer addAnimation:anim forKey:@"ls_pulse"];
+}
+
 static void LSEnsureOverlays(UIView *container) {
     if (!container) return;
     if (!LSIsLockedNow() || gUnlocking) {
@@ -284,11 +318,15 @@ static void LSEnsureOverlays(UIView *container) {
     CGFloat w = CGRectGetWidth(container.bounds);
     CGFloat h = CGRectGetHeight(container.bounds);
     CGFloat cx = CGRectGetMidX(container.bounds);
+    if (!gLockedImage) gLockedImage = LSLockIconImage(NO);
+    if (!gUnlockedImage) gUnlockedImage = LSLockIconImage(YES);
     if (!topLockIconView) {
-        topLockIconView = [[UIImageView alloc] initWithImage:LSLockIconImage()];
+        topLockIconView = [[UIImageView alloc] initWithImage:gLockedImage];
         topLockIconView.contentMode = UIViewContentModeScaleAspectFit;
         topLockIconView.alpha = 0.95;
+        [container addSubview:topLockIconView];
     }
+    LSSetLockIconUnlocked(NO);
     if (topLockIconView.superview != container) [container addSubview:topLockIconView];
     topLockIconView.frame = CGRectMake(cx - 6.0, 2.0, 12.0, 15.0);
     topLockIconView.hidden = gPasscodeVisible || gCameraVisible || gUnlocking;
@@ -302,7 +340,7 @@ static void LSEnsureOverlays(UIView *container) {
     }
     customPageControl.currentPage = 1;
     if (customPageControl.superview != container) [container addSubview:customPageControl];
-    customPageControl.frame = CGRectMake(cx - 17.0, h - 43.0, 34.0, 20.0);
+    customPageControl.frame = CGRectMake(cx - 17.0, h - 31.0, 34.0, 20.0);
     customPageControl.hidden = gPasscodeVisible || gCameraVisible || gUnlocking;
     if (!pressHomeLabel) {
         pressHomeLabel = [[UILabel alloc] initWithFrame:CGRectZero];
@@ -317,9 +355,11 @@ static void LSEnsureOverlays(UIView *container) {
         pressHomeLabel.numberOfLines = 2;
         pressHomeLabel.adjustsFontSizeToFitWidth = YES;
         pressHomeLabel.minimumScaleFactor = 0.7;
+        [container addSubview:pressHomeLabel];
+        LSStartPressHomePulse();
     }
     if (pressHomeLabel.superview != container) [container addSubview:pressHomeLabel];
-    pressHomeLabel.frame = CGRectMake(8.0, h - 88.0, w - 16.0, 40.0);
+    pressHomeLabel.frame = CGRectMake(8.0, h - 76.0, w - 16.0, 40.0);
     pressHomeLabel.hidden = gPasscodeVisible || gCameraVisible || gUnlocking;
 }
 
@@ -549,29 +589,39 @@ static void LSQueueBootEnsure(void) {
         LSSetOverlaysHidden(NO);
         LSRepositionBattery(manager.lockScreenViewController.view, gDateView);
     }
-    if (!gPasscodeVisible && !gCameraVisible && manager.isUILocked && !gUnlocking && manager.lockScreenViewController) {
+    if (!gPasscodeVisible && !gCameraVisible && manager.isUILocked && !gUnlocking) {
         gUnlocking = YES;
-        UIView *view = manager.lockScreenViewController.view;
-        [UIView animateWithDuration:0.12 animations:^{
-            view.transform = CGAffineTransformMakeScale(0.97, 0.97);
-            view.alpha = 0.9;
-        } completion:^(BOOL finished) {
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        LSSetLockIconUnlocked(YES);
+        UIView *view = manager.lockScreenViewController ? manager.lockScreenViewController.view : nil;
+        if (view) {
+            [UIView animateWithDuration:0.12 animations:^{
+                view.transform = CGAffineTransformMakeScale(0.97, 0.97);
+                view.alpha = 0.9;
+            } completion:^(BOOL finished) {
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    [manager unlockUIFromSource:0 withOptions:nil];
+                    LSSetOverlaysHidden(YES);
+                    LSHideLockScreenSystemUI(YES);
+                    [UIView animateWithDuration:0.15 animations:^{
+                        view.transform = CGAffineTransformIdentity;
+                        view.alpha = 1.0;
+                    } completion:^(BOOL done) {
+                        gUnlocking = NO;
+                        if (!manager.isUILocked) {
+                            LSSetOverlaysHidden(YES);
+                            LSHideLockScreenSystemUI(YES);
+                        } else {
+                            LSSetLockIconUnlocked(NO);
+                        }
+                    }];
+                });
+            }];
+        } else {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                 [manager unlockUIFromSource:0 withOptions:nil];
-                LSSetOverlaysHidden(YES);
-                LSHideLockScreenSystemUI(YES);
-                [UIView animateWithDuration:0.15 animations:^{
-                    view.transform = CGAffineTransformIdentity;
-                    view.alpha = 1.0;
-                } completion:^(BOOL done) {
-                    gUnlocking = NO;
-                    if (!manager.isUILocked) {
-                        LSSetOverlaysHidden(YES);
-                        LSHideLockScreenSystemUI(YES);
-                    }
-                }];
+                gUnlocking = NO;
             });
-        }];
+        }
     }
     %orig;
 }
@@ -580,6 +630,7 @@ static void LSQueueBootEnsure(void) {
     gUnlocking = NO;
     gPasscodeVisible = NO;
     gCameraVisible = NO;
+    LSSetLockIconUnlocked(NO);
     LSSetOverlaysHidden(YES);
     LSHideLockScreenSystemUI(YES);
 }
@@ -601,6 +652,7 @@ static void LSQueueBootEnsure(void) {
         }
     }
     LSEnsureOverlays(container);
+    LSSetLockIconUnlocked(NO);
     LSSetOverlaysHidden(NO);
     LSQueueBootEnsure();
 }
