@@ -223,7 +223,10 @@ static void LSRepositionBattery(UIView *root, UIView *dateView) {
     if (!dateView) return;
     UIView *dateRef = LSFindDateReference(dateView);
     if (!dateRef) return;
-    if (!gLockVC) gLockVC = LSManager().lockScreenViewController;
+    if (!gLockVC) {
+        SBLockScreenManager *m = LSManager();
+        if (m) gLockVC = m.lockScreenViewController;
+    }
     UIView *lockRoot = gLockVC ? gLockVC.view : root;
     if (!lockRoot) return;
     UILabel *battery = LSFindBatteryLabel(lockRoot, dateRef);
@@ -242,7 +245,7 @@ static void LSDisableSliderContainer(UIView *sliderView) {
     UIView *container = sliderView.superview;
     if (!container) return;
     if ([container isKindOfClass:[UIWindow class]]) return;
-    if (container == gLockVC.view) return;
+    if (gLockVC && container == gLockVC.view) return;
     NSString *name = NSStringFromClass([container class]);
     if (LSContains(name, @"SBLockScreenView")) return;
     if (!LSContains(name, @"Slider") && !LSContains(name, @"Scroll") && !LSContains(name, @"Glinty")) return;
@@ -323,20 +326,19 @@ static void LSEnsureOverlays(UIView *container) {
 static void LSScheduleBootEnsure(void) {
     if (gBootOverlayScheduled) return;
     gBootOverlayScheduled = YES;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         gBootOverlayScheduled = NO;
         if (!LSIsLockedNow()) return;
         SBLockScreenManager *m = LSManager();
         if (!m) return;
-        gLockVC = m.lockScreenViewController;
-        if (!gLockVC) return;
-        UIView *container = LSScreenContainer(gLockVC.view);
+        SBLockScreenViewController *vc = m.lockScreenViewController;
+        if (!vc) return;
+        gLockVC = vc;
+        UIView *container = LSScreenContainer(vc.view);
+        if (!container) return;
         LSEnsureOverlays(container);
         LSSetOverlaysHidden(NO);
-        LSRepositionBattery(gLockVC.view, gDateView);
-        SBLockScreenViewController *vc = (SBLockScreenViewController *)gLockVC;
-        LSDisableSliderContainer(vc.lockScreenView);
-        LSDisableSliderContainer(vc.lockScreenView.scrollView);
+        LSRepositionBattery(vc.view, gDateView);
     });
 }
 
@@ -587,7 +589,10 @@ static void LSScheduleBootEnsure(void) {
     gPasscodeVisible = NO;
     gCameraVisible = NO;
     LSHideLockScreenSystemUI(NO);
-    if (!gLockVC) gLockVC = LSManager().lockScreenViewController;
+    if (!gLockVC) {
+        SBLockScreenManager *m = LSManager();
+        if (m) gLockVC = m.lockScreenViewController;
+    }
     UIView *container = nil;
     for (UIWindow *w in [UIApplication sharedApplication].windows) {
         if (w.isKeyWindow) {
@@ -597,10 +602,6 @@ static void LSScheduleBootEnsure(void) {
     }
     LSEnsureOverlays(container);
     LSSetOverlaysHidden(NO);
-    LSScheduleBootEnsure();
-}
-- (void)applicationDidFinishLaunching:(id)arg1 {
-    %orig;
     LSScheduleBootEnsure();
 }
 %end
@@ -615,6 +616,5 @@ static void LSScheduleBootEnsure(void) {
         if (NSClassFromString(@"SBLockScreenCameraController")) %init(LS18CameraHooks);
         if (NSClassFromString(@"SBLockScreenPasscodeView")) %init(LS18PasscodeViewHooks);
         if (NSClassFromString(@"SBUIPasscodeLockViewWithKeypad")) %init(LS18KeypadPasscodeHooks);
-        LSScheduleBootEnsure();
     }
 }
