@@ -25,9 +25,6 @@
 @property (nonatomic, readonly) BOOL screenIsOn;
 @end
 
-@interface _UIGlintyStringView : UIView
-@end
-
 @interface SBLockScreenPasscodeView : UIView
 @end
 
@@ -44,6 +41,7 @@ static UILabel *pressHomeLabel = nil;
 static UILabel *chargeLabel = nil;
 static LSTimerTarget *gTimerTarget = nil;
 static __weak UIView *gDateView = nil;
+static __weak UIViewController *gLockVC = nil;
 static BOOL gChargingTimerStarted = NO;
 static BOOL gUnlocking = NO;
 static BOOL gPasscodeVisible = NO;
@@ -52,6 +50,7 @@ static void LSUpdateCharge(void);
 static void LSEnsureOverlays(UIView *container);
 static void LSRemoveAllOverlays(void);
 static void LSSetPasscodeVisible(BOOL visible);
+static void LSHideLockScreenSystemUI(BOOL hide);
 static BOOL LSIsLockedNow(void);
 
 static UIImage *LSLockIconImage(void) {
@@ -87,6 +86,18 @@ static UIView *LSScreenContainer(UIView *fallback) {
 static BOOL LSIsLockedNow(void) {
     SBLockScreenManager *manager = [%c(SBLockScreenManager) sharedInstance];
     return manager ? manager.isUILocked : NO;
+}
+
+static void LSHideLockScreenSystemUI(BOOL hide) {
+    UIView *v = gLockVC ? gLockVC.view : nil;
+    if (v) {
+        v.hidden = hide;
+        v.alpha = hide ? 0.0 : 1.0;
+    }
+    if (gDateView) {
+        gDateView.hidden = hide;
+        gDateView.alpha = hide ? 0.0 : 1.0;
+    }
 }
 
 static void LSUpdateCharge(void) {
@@ -130,10 +141,7 @@ static void LSEnsureOverlays(UIView *container) {
     if (!container) return;
     if (!LSIsLockedNow() || gUnlocking) {
         LSRemoveAllOverlays();
-        if (gDateView) {
-            gDateView.hidden = YES;
-            gDateView.alpha = 0.0;
-        }
+        LSHideLockScreenSystemUI(YES);
         return;
     }
     if (gDateView) {
@@ -265,28 +273,37 @@ static void LSEnsureOverlays(UIView *container) {
 
 %end
 
-%hook _UIGlintyStringView
-
-- (void)layoutSubviews {
-    %orig;
-    self.hidden = YES;
-    self.alpha = 0.0;
-    UIView *sliderContainer = self.superview;
-    if (sliderContainer && sliderContainer != self.window) {
-        sliderContainer.hidden = YES;
-    }
-    UIView *container = LSScreenContainer(self);
-    LSEnsureOverlays(container);
-}
-
-%end
-
 %hook SBLockScreenView
 
 - (void)layoutSubviews {
     %orig;
     UIView *container = LSScreenContainer(self);
     LSEnsureOverlays(container);
+}
+
+%end
+
+%hook SBLockScreenViewController
+
+- (void)viewWillDisappear:(BOOL)animated {
+    %orig;
+    gLockVC = self;
+    LSHideLockScreenSystemUI(YES);
+    LSRemoveAllOverlays();
+}
+
+- (void)viewDidDisappear:(BOOL)animated {
+    %orig;
+    LSHideLockScreenSystemUI(YES);
+    LSRemoveAllOverlays();
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    %orig;
+    gLockVC = self;
+    if (LSIsLockedNow()) {
+        LSHideLockScreenSystemUI(NO);
+    }
 }
 
 %end
@@ -349,10 +366,7 @@ static void LSEnsureOverlays(UIView *container) {
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                 [manager unlockUIFromSource:0 withOptions:nil];
                 LSRemoveAllOverlays();
-                if (gDateView) {
-                    gDateView.hidden = YES;
-                    gDateView.alpha = 0.0;
-                }
+                LSHideLockScreenSystemUI(YES);
                 [UIView animateWithDuration:0.15 animations:^{
                     view.transform = CGAffineTransformIdentity;
                     view.alpha = 1.0;
@@ -360,10 +374,7 @@ static void LSEnsureOverlays(UIView *container) {
                     gUnlocking = NO;
                     if (!manager.isUILocked) {
                         LSRemoveAllOverlays();
-                        if (gDateView) {
-                            gDateView.hidden = YES;
-                            gDateView.alpha = 0.0;
-                        }
+                        LSHideLockScreenSystemUI(YES);
                     }
                 }];
             });
@@ -377,10 +388,7 @@ static void LSEnsureOverlays(UIView *container) {
     gUnlocking = NO;
     gPasscodeVisible = NO;
     LSRemoveAllOverlays();
-    if (gDateView) {
-        gDateView.hidden = YES;
-        gDateView.alpha = 0.0;
-    }
+    LSHideLockScreenSystemUI(YES);
 }
 
 - (void)lockScreenViewControllerWillPresent:(id)arg1 {
@@ -388,10 +396,7 @@ static void LSEnsureOverlays(UIView *container) {
     gUnlocking = NO;
     gPasscodeVisible = NO;
     LSRemoveAllOverlays();
-    if (gDateView) {
-        gDateView.hidden = NO;
-        gDateView.alpha = 1.0;
-    }
+    LSHideLockScreenSystemUI(NO);
     UIView *container = nil;
     for (UIWindow *w in [UIApplication sharedApplication].windows) {
         if (w.isKeyWindow) {
