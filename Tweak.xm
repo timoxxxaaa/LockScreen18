@@ -274,16 +274,18 @@ static void LSEnsureOverlays(UIView *container) {
 
 - (void)_menuButtonDown:(id)arg1 {
     SBLockScreenManager *manager = [%c(SBLockScreenManager) sharedInstance];
-    if (manager && manager.isUILocked && !gUnlocking) {
+    SBBacklightController *backlight = [%c(SBBacklightController) sharedInstance];
+    BOOL screenOn = backlight ? backlight.screenIsOn : YES;
+    if (screenOn && manager && manager.isUILocked && !gUnlocking) {
         gUnlocking = YES;
         UIView *view = manager.lockScreenViewController.view;
-        LSSetLockOverlayHidden(YES);
         [UIView animateWithDuration:0.12 animations:^{
             view.transform = CGAffineTransformMakeScale(0.97, 0.97);
             view.alpha = 0.9;
         } completion:^(BOOL finished) {
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                 [manager unlockUIFromSource:0 withOptions:nil];
+                LSSetLockOverlayHidden(YES);
                 [UIView animateWithDuration:0.15 animations:^{
                     view.transform = CGAffineTransformIdentity;
                     view.alpha = 1.0;
