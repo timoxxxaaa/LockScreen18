@@ -50,10 +50,12 @@ static BOOL gPasscodeVisible = NO;
 static BOOL gCameraVisible = NO;
 
 static void LSEnsureOverlays(UIView *container);
-static void LSRemoveAllOverlays(void);
+static void LSSetOverlaysHidden(BOOL hidden);
 static void LSSetPasscodeVisible(BOOL visible);
 static void LSHideLockScreenSystemUI(BOOL hide);
 static BOOL LSIsLockedNow(void);
+static void LSDisableSlider(UIView *view);
+static void LSRepositionBatteryInView(UIView *root, UIView *dateView);
 
 static UIImage *LSLockIconImage(void) {
     CGSize size = CGSizeMake(12.0, 15.0);
@@ -102,25 +104,16 @@ static void LSHideLockScreenSystemUI(BOOL hide) {
     }
 }
 
-static void LSRemoveAllOverlays(void) {
-    if (pressHomeLabel) {
-        [pressHomeLabel removeFromSuperview];
-        pressHomeLabel = nil;
-    }
-    if (customPageControl) {
-        [customPageControl removeFromSuperview];
-        customPageControl = nil;
-    }
-    if (topLockIconView) {
-        [topLockIconView removeFromSuperview];
-        topLockIconView = nil;
-    }
+static void LSSetOverlaysHidden(BOOL hidden) {
+    if (pressHomeLabel) pressHomeLabel.hidden = hidden;
+    if (customPageControl) customPageControl.hidden = hidden;
+    if (topLockIconView) topLockIconView.hidden = hidden;
 }
 
 static void LSSetPasscodeVisible(BOOL visible) {
     gPasscodeVisible = visible;
     if (visible) {
-        LSRemoveAllOverlays();
+        LSSetOverlaysHidden(YES);
     } else if (LSIsLockedNow() && !gCameraVisible && !gUnlocking) {
         UIView *container = nil;
         for (UIWindow *w in [UIApplication sharedApplication].windows) {
@@ -130,33 +123,87 @@ static void LSSetPasscodeVisible(BOOL visible) {
             }
         }
         LSEnsureOverlays(container);
+        LSSetOverlaysHidden(NO);
     }
 }
 
-static void LSDisableSliderGestures(UIView *view) {
+static void LSDisableSlider(UIView *view) {
     if (!view) return;
+    view.userInteractionEnabled = NO;
     for (UIGestureRecognizer *g in view.gestureRecognizers) {
-        if ([g isKindOfClass:[UIPanGestureRecognizer class]]) {
+        if ([g isKindOfClass:[UIPanGestureRecognizer class]] || [g isKindOfClass:[UITapGestureRecognizer class]]) {
             g.enabled = NO;
         }
     }
     for (UIView *sub in view.subviews) {
-        LSDisableSliderGestures(sub);
+        LSDisableSlider(sub);
     }
+}
+
+static UILabel *LSFindBatteryLabel(UIView *root, UIView *timeLabel, UIView *dateLabel) {
+    if (!root) return nil;
+    for (UIView *sub in root.subviews) {
+        if ([sub isKindOfClass:[UILabel class]]) {
+            UILabel *label = (UILabel *)sub;
+            if (label != timeLabel && label != dateLabel) {
+                NSString *t = label.text;
+                if (t && ([t rangeOfString:@"Заряд"].location != NSNotFound || [t rangeOfString:@"%"].location != NSNotFound)) {
+                    return label;
+                }
+            }
+        }
+        UILabel *found = LSFindBatteryLabel(sub, timeLabel, dateLabel);
+        if (found) return found;
+    }
+    return nil;
+}
+
+static void LSRepositionBatteryInView(UIView *root, UIView *dateView) {
+    if (!dateView) return;
+    UILabel *dateLabel = nil;
+    if ([dateView respondsToSelector:NSSelectorFromString(@"_dateLabel")]) {
+        dateLabel = [dateView valueForKey:@"_dateLabel"];
+    }
+    UILabel *timeLabel = nil;
+    if ([dateView respondsToSelector:NSSelectorFromString(@"_timeLabel")]) {
+        timeLabel = [dateView valueForKey:@"_timeLabel"];
+    }
+    if (!dateLabel && !timeLabel) {
+        for (UIView *sub in dateView.subviews) {
+            if ([sub isKindOfClass:[UILabel class]]) {
+                UILabel *label = (UILabel *)sub;
+                NSString *t = label.text;
+                if (t && ([t rangeOfString:@"Заряд"].location != NSNotFound || [t rangeOfString:@"%"].location != NSNotFound)) {
+                    continue;
+                }
+                if (label.font.pointSize > 30.0) timeLabel = label;
+                else if (!dateLabel) dateLabel = label;
+            }
+        }
+    }
+    UILabel *battery = LSFindBatteryLabel(root, timeLabel, dateLabel);
+    if (!battery || battery.hidden) return;
+    if (dateLabel) {
+        CGPoint dateCenter = [dateLabel.superview convertPoint:dateLabel.center toView:battery.superview];
+        CGPoint bc = battery.center;
+        bc.y = dateCenter.y;
+        battery.center = bc;
+        battery.transform = CGAffineTransformIdentity;
+    } else if (timeLabel) {
+        CGRect timeRect = [root convertRect:timeLabel.bounds fromView:timeLabel];
+        CGPoint bc = battery.center;
+        bc.y = CGRectGetMaxY(timeRect) + 10.0;
+        battery.center = bc;
+    }
+    battery.hidden = gPasscodeVisible || gCameraVisible || gUnlocking;
 }
 
 static void LSEnsureOverlays(UIView *container) {
     if (!container) return;
-    if (!LSIsLockedNow() || gUnlocking || gPasscodeVisible || gCameraVisible) {
-        LSRemoveAllOverlays();
-        if (!LSIsLockedNow() || gUnlocking) {
-            LSHideLockScreenSystemUI(YES);
-        }
+    if (!LSIsLockedNow() || gUnlocking) {
+        LSSetOverlaysHidden(YES);
+        LSHideLockScreenSystemUI(YES);
         return;
-    }
-    if (gDateView) {
-        gDateView.hidden = NO;
-        gDateView.alpha = 1.0;
     }
     CGFloat w = CGRectGetWidth(container.bounds);
     CGFloat h = CGRectGetHeight(container.bounds);
@@ -170,7 +217,7 @@ static void LSEnsureOverlays(UIView *container) {
         [container addSubview:topLockIconView];
     }
     topLockIconView.frame = CGRectMake(cx - 6.0, 2.0, 12.0, 15.0);
-    topLockIconView.hidden = NO;
+    topLockIconView.hidden = gPasscodeVisible || gCameraVisible || gUnlocking;
     if (!customPageControl) {
         customPageControl = [[UIPageControl alloc] initWithFrame:CGRectZero];
         customPageControl.numberOfPages = 2;
@@ -183,7 +230,7 @@ static void LSEnsureOverlays(UIView *container) {
         [container addSubview:customPageControl];
     }
     customPageControl.frame = CGRectMake(cx - 17.0, h - 92.0, 34.0, 20.0);
-    customPageControl.hidden = NO;
+    customPageControl.hidden = gPasscodeVisible || gCameraVisible || gUnlocking;
     if (!pressHomeLabel) {
         pressHomeLabel = [[UILabel alloc] initWithFrame:CGRectZero];
         pressHomeLabel.text = @"Нажмите кнопку «Домой», чтобы разблокировать";
@@ -202,7 +249,7 @@ static void LSEnsureOverlays(UIView *container) {
         [container addSubview:pressHomeLabel];
     }
     pressHomeLabel.frame = CGRectMake(8.0, h - 68.0, w - 16.0, 40.0);
-    pressHomeLabel.hidden = NO;
+    pressHomeLabel.hidden = gPasscodeVisible || gCameraVisible || gUnlocking;
 }
 
 %hook _UIGlintyStringView
@@ -211,15 +258,12 @@ static void LSEnsureOverlays(UIView *container) {
     %orig;
     self.hidden = YES;
     self.alpha = 0.0;
-    self.userInteractionEnabled = NO;
-    LSDisableSliderGestures(self.superview);
+    LSDisableSlider(self);
+    LSDisableSlider(self.superview);
 }
 
-- (void)didMoveToWindow {
-    %orig;
-    self.hidden = YES;
-    self.alpha = 0.0;
-    self.userInteractionEnabled = NO;
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    return nil;
 }
 
 %end
@@ -230,8 +274,11 @@ static void LSEnsureOverlays(UIView *container) {
     %orig;
     self.hidden = YES;
     self.alpha = 0.0;
-    self.userInteractionEnabled = NO;
-    LSDisableSliderGestures(self);
+    LSDisableSlider(self);
+}
+
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    return nil;
 }
 
 %end
@@ -241,13 +288,13 @@ static void LSEnsureOverlays(UIView *container) {
 - (void)viewWillAppear:(BOOL)animated {
     %orig;
     gCameraVisible = YES;
-    LSRemoveAllOverlays();
+    LSSetOverlaysHidden(YES);
 }
 
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
     gCameraVisible = YES;
-    LSRemoveAllOverlays();
+    LSSetOverlaysHidden(YES);
 }
 
 - (void)viewWillDisappear:(BOOL)animated {
@@ -262,6 +309,7 @@ static void LSEnsureOverlays(UIView *container) {
         for (UIWindow *w in [UIApplication sharedApplication].windows) {
             if (w.isKeyWindow) {
                 LSEnsureOverlays(w);
+                LSSetOverlaysHidden(NO);
                 break;
             }
         }
@@ -277,58 +325,13 @@ static void LSEnsureOverlays(UIView *container) {
     gDateView = self;
     self.clipsToBounds = NO;
     if (!LSIsLockedNow() || gUnlocking) {
-        self.hidden = YES;
-        self.alpha = 0.0;
-        LSRemoveAllOverlays();
+        LSSetOverlaysHidden(YES);
         return;
-    }
-    self.hidden = NO;
-    self.alpha = 1.0;
-    UILabel *dateLabel = [self valueForKey:@"_dateLabel"];
-    UILabel *timeLabel = [self valueForKey:@"_timeLabel"];
-    if (!timeLabel) {
-        for (UIView *sub in self.subviews) {
-            if ([sub isKindOfClass:[UILabel class]]) {
-                UILabel *label = (UILabel *)sub;
-                if (label != dateLabel && label.font.pointSize > 30.0) {
-                    timeLabel = label;
-                    break;
-                }
-            }
-        }
-    }
-    UILabel *batteryLabel = nil;
-    if (dateLabel) {
-        NSString *dt = dateLabel.text;
-        if (dt && ([dt rangeOfString:@"Заряд"].location != NSNotFound || [dt rangeOfString:@"%"].location != NSNotFound)) {
-            batteryLabel = dateLabel;
-        }
-    }
-    if (!batteryLabel) {
-        for (UIView *sub in self.subviews) {
-            if ([sub isKindOfClass:[UILabel class]]) {
-                UILabel *label = (UILabel *)sub;
-                if (label == timeLabel) continue;
-                NSString *t = label.text;
-                if (t && ([t rangeOfString:@"Заряд"].location != NSNotFound || [t rangeOfString:@"%"].location != NSNotFound)) {
-                    batteryLabel = label;
-                    break;
-                }
-            }
-        }
-    }
-    if (batteryLabel && dateLabel) {
-        CGRect dateRect = [self convertRect:dateLabel.bounds fromView:dateLabel];
-        CGRect bf = batteryLabel.frame;
-        bf.origin.y = CGRectGetMinY(dateRect);
-        bf.origin.x = 0.0;
-        bf.size.width = CGRectGetWidth(self.bounds);
-        batteryLabel.frame = bf;
-        batteryLabel.textAlignment = NSTextAlignmentCenter;
-        batteryLabel.hidden = gPasscodeVisible || gCameraVisible || gUnlocking;
     }
     UIView *container = LSScreenContainer(self);
     LSEnsureOverlays(container);
+    UIView *root = gLockVC ? gLockVC.view : container;
+    LSRepositionBatteryInView(root, self);
 }
 
 %end
@@ -339,23 +342,33 @@ static void LSEnsureOverlays(UIView *container) {
     %orig;
     UIView *container = LSScreenContainer(self);
     LSEnsureOverlays(container);
+    UIView *root = gLockVC ? gLockVC.view : container;
+    LSRepositionBatteryInView(root, gDateView);
 }
 
 %end
 
 %hook SBLockScreenViewController
 
+- (void)viewDidLayoutSubviews {
+    %orig;
+    gLockVC = self;
+    UIView *container = LSScreenContainer(self.view);
+    LSEnsureOverlays(container);
+    LSRepositionBatteryInView(self.view, gDateView);
+}
+
 - (void)viewWillDisappear:(BOOL)animated {
     %orig;
     gLockVC = self;
     LSHideLockScreenSystemUI(YES);
-    LSRemoveAllOverlays();
+    LSSetOverlaysHidden(YES);
 }
 
 - (void)viewDidDisappear:(BOOL)animated {
     %orig;
     LSHideLockScreenSystemUI(YES);
-    LSRemoveAllOverlays();
+    LSSetOverlaysHidden(YES);
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -363,12 +376,15 @@ static void LSEnsureOverlays(UIView *container) {
     gLockVC = self;
     if (LSIsLockedNow()) {
         LSHideLockScreenSystemUI(NO);
+        UIView *container = LSScreenContainer(self.view);
+        LSEnsureOverlays(container);
+        LSSetOverlaysHidden(NO);
     }
 }
 
 - (void)activateCamera {
     gCameraVisible = YES;
-    LSRemoveAllOverlays();
+    LSSetOverlaysHidden(YES);
     %orig;
 }
 
@@ -431,7 +447,7 @@ static void LSEnsureOverlays(UIView *container) {
         } completion:^(BOOL finished) {
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                 [manager unlockUIFromSource:0 withOptions:nil];
-                LSRemoveAllOverlays();
+                LSSetOverlaysHidden(YES);
                 LSHideLockScreenSystemUI(YES);
                 [UIView animateWithDuration:0.15 animations:^{
                     view.transform = CGAffineTransformIdentity;
@@ -439,7 +455,7 @@ static void LSEnsureOverlays(UIView *container) {
                 } completion:^(BOOL done) {
                     gUnlocking = NO;
                     if (!manager.isUILocked) {
-                        LSRemoveAllOverlays();
+                        LSSetOverlaysHidden(YES);
                         LSHideLockScreenSystemUI(YES);
                     }
                 }];
@@ -454,7 +470,7 @@ static void LSEnsureOverlays(UIView *container) {
     gUnlocking = NO;
     gPasscodeVisible = NO;
     gCameraVisible = NO;
-    LSRemoveAllOverlays();
+    LSSetOverlaysHidden(YES);
     LSHideLockScreenSystemUI(YES);
 }
 
@@ -463,7 +479,6 @@ static void LSEnsureOverlays(UIView *container) {
     gUnlocking = NO;
     gPasscodeVisible = NO;
     gCameraVisible = NO;
-    LSRemoveAllOverlays();
     LSHideLockScreenSystemUI(NO);
     UIView *container = nil;
     for (UIWindow *w in [UIApplication sharedApplication].windows) {
@@ -473,6 +488,7 @@ static void LSEnsureOverlays(UIView *container) {
         }
     }
     LSEnsureOverlays(container);
+    LSSetOverlaysHidden(NO);
 }
 
 %end
