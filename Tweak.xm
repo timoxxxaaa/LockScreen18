@@ -45,7 +45,7 @@ static UIPageControl *customPageControl = nil;
 static UIImageView *topLockIconView = nil;
 static UILabel *pressHomeLabel = nil;
 static __weak UIView *gDateView = nil;
-static __weak UIViewController *gLockVC = nil;
+static __weak SBLockScreenViewController *gLockVC = nil;
 static BOOL gUnlocking = NO;
 static BOOL gPasscodeVisible = NO;
 static BOOL gCameraVisible = NO;
@@ -334,8 +334,9 @@ static void LSScheduleBootEnsure(void) {
         LSEnsureOverlays(container);
         LSSetOverlaysHidden(NO);
         LSRepositionBattery(gLockVC.view, gDateView);
-        LSDisableSliderContainer(gLockVC.lockScreenView);
-        LSDisableSliderContainer(gLockVC.lockScreenView.scrollView);
+        SBLockScreenViewController *vc = (SBLockScreenViewController *)gLockVC;
+        LSDisableSliderContainer(vc.lockScreenView);
+        LSDisableSliderContainer(vc.lockScreenView.scrollView);
     });
 }
 
@@ -421,7 +422,7 @@ static void LSScheduleBootEnsure(void) {
 %hook SBLockScreenViewController
 - (void)viewDidLayoutSubviews {
     %orig;
-    gLockVC = self;
+    gLockVC = (SBLockScreenViewController *)self;
     UIView *container = LSScreenContainer(self.view);
     LSEnsureOverlays(container);
     LSRepositionBattery(self.view, gDateView);
@@ -431,7 +432,7 @@ static void LSScheduleBootEnsure(void) {
 }
 - (void)viewWillDisappear:(BOOL)animated {
     %orig;
-    gLockVC = self;
+    gLockVC = (SBLockScreenViewController *)self;
     LSHideLockScreenSystemUI(YES);
     LSSetOverlaysHidden(YES);
 }
@@ -442,7 +443,7 @@ static void LSScheduleBootEnsure(void) {
 }
 - (void)viewWillAppear:(BOOL)animated {
     %orig;
-    gLockVC = self;
+    gLockVC = (SBLockScreenViewController *)self;
     if (LSIsLockedNow()) {
         LSHideLockScreenSystemUI(NO);
         UIView *container = LSScreenContainer(self.view);
