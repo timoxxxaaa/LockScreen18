@@ -709,6 +709,8 @@ static void LSRequestLayoutRefresh(void) {
     });
 }
 
+%group LS18UIViewHooks
+
 %hook UIView
 
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
@@ -716,6 +718,7 @@ static void LSRequestLayoutRefresh(void) {
     return %orig;
 }
 
+%end
 %end
 
 %group LS18GlintyHooks
@@ -997,6 +1000,7 @@ static void LSRequestLayoutRefresh(void) {
     @autoreleasepool {
         %init(LS18DateAndLockScreenHooks);
         %init(LS18SpringBoardHooks);
+        %init(LS18UIViewHooks);
 
         if (NSClassFromString(@"_UIGlintyStringView")) {
             %init(LS18GlintyHooks);
