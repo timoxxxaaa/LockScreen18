@@ -49,6 +49,7 @@ static __weak UIViewController *gLockVC = nil;
 static BOOL gUnlocking = NO;
 static BOOL gPasscodeVisible = NO;
 static BOOL gCameraVisible = NO;
+static BOOL gBootOverlayScheduled = NO;
 
 static void LSEnsureOverlays(UIView *container);
 static void LSSetOverlaysHidden(BOOL hidden);
@@ -57,6 +58,7 @@ static void LSHideLockScreenSystemUI(BOOL hide);
 static BOOL LSIsLockedNow(void);
 static void LSRepositionBattery(UIView *root, UIView *dateView);
 static void LSDisableSliderContainer(UIView *sliderView);
+static void LSScheduleBootEnsure(void);
 
 static id LSSafeValue(id obj, NSString *key) {
     if (!obj || !key.length) return nil;
@@ -290,17 +292,18 @@ static void LSEnsureOverlays(UIView *container) {
     if (!customPageControl) {
         customPageControl = [[UIPageControl alloc] initWithFrame:CGRectZero];
         customPageControl.numberOfPages = 2;
-        customPageControl.currentPage = 0;
+        customPageControl.currentPage = 1;
         customPageControl.pageIndicatorTintColor = [[UIColor whiteColor] colorWithAlphaComponent:0.35];
         customPageControl.currentPageIndicatorTintColor = [UIColor whiteColor];
         customPageControl.userInteractionEnabled = NO;
     }
+    customPageControl.currentPage = 1;
     if (customPageControl.superview != container) [container addSubview:customPageControl];
-    customPageControl.frame = CGRectMake(cx - 17.0, h - 92.0, 34.0, 20.0);
+    customPageControl.frame = CGRectMake(cx - 17.0, h - 78.0, 34.0, 20.0);
     customPageControl.hidden = gPasscodeVisible || gCameraVisible || gUnlocking;
     if (!pressHomeLabel) {
         pressHomeLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-        pressHomeLabel.text = @"Нажмите кнопку «Домой», чтобы разблокировать";
+        pressHomeLabel.text = @"Нажмите кнопку «Домой»,\nчтобы разблокировать";
         pressHomeLabel.textColor = [[UIColor whiteColor] colorWithAlphaComponent:0.85];
         pressHomeLabel.textAlignment = NSTextAlignmentCenter;
         if ([UIFont respondsToSelector:@selector(systemFontOfSize:weight:)]) {
@@ -313,13 +316,39 @@ static void LSEnsureOverlays(UIView *container) {
         pressHomeLabel.minimumScaleFactor = 0.7;
     }
     if (pressHomeLabel.superview != container) [container addSubview:pressHomeLabel];
-    pressHomeLabel.frame = CGRectMake(8.0, h - 68.0, w - 16.0, 40.0);
+    pressHomeLabel.frame = CGRectMake(8.0, h - 126.0, w - 16.0, 40.0);
     pressHomeLabel.hidden = gPasscodeVisible || gCameraVisible || gUnlocking;
+}
+
+static void LSScheduleBootEnsure(void) {
+    if (gBootOverlayScheduled) return;
+    gBootOverlayScheduled = YES;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        gBootOverlayScheduled = NO;
+        if (!LSIsLockedNow()) return;
+        SBLockScreenManager *m = LSManager();
+        if (!m) return;
+        gLockVC = m.lockScreenViewController;
+        if (!gLockVC) return;
+        UIView *container = LSScreenContainer(gLockVC.view);
+        LSEnsureOverlays(container);
+        LSSetOverlaysHidden(NO);
+        LSRepositionBattery(gLockVC.view, gDateView);
+        LSDisableSliderContainer(gLockVC.lockScreenView);
+        LSDisableSliderContainer(gLockVC.lockScreenView.scrollView);
+    });
 }
 
 %group LS18GlintyHooks
 %hook _UIGlintyStringView
 - (void)layoutSubviews {
+    %orig;
+    self.hidden = YES;
+    self.alpha = 0.0;
+    self.userInteractionEnabled = NO;
+    LSDisableSliderContainer(self);
+}
+- (void)didMoveToWindow {
     %orig;
     self.hidden = YES;
     self.alpha = 0.0;
@@ -332,6 +361,13 @@ static void LSEnsureOverlays(UIView *container) {
 %group LS18SliderHooks
 %hook SBLockScreenSliderView
 - (void)layoutSubviews {
+    %orig;
+    self.hidden = YES;
+    self.alpha = 0.0;
+    self.userInteractionEnabled = NO;
+    LSDisableSliderContainer(self);
+}
+- (void)didMoveToWindow {
     %orig;
     self.hidden = YES;
     self.alpha = 0.0;
@@ -356,9 +392,19 @@ static void LSEnsureOverlays(UIView *container) {
     LSEnsureOverlays(container);
     UIView *root = gLockVC ? gLockVC.view : container;
     LSRepositionBattery(root, self);
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         LSRepositionBattery(root, gDateView);
     });
+}
+- (void)didMoveToWindow {
+    %orig;
+    gDateView = self;
+    if (LSIsLockedNow()) {
+        UIView *container = LSScreenContainer(self);
+        LSEnsureOverlays(container);
+        LSSetOverlaysHidden(NO);
+        LSRepositionBattery(container, self);
+    }
 }
 %end
 
@@ -379,7 +425,7 @@ static void LSEnsureOverlays(UIView *container) {
     UIView *container = LSScreenContainer(self.view);
     LSEnsureOverlays(container);
     LSRepositionBattery(self.view, gDateView);
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         LSRepositionBattery(self.view, gDateView);
     });
 }
@@ -402,6 +448,7 @@ static void LSEnsureOverlays(UIView *container) {
         UIView *container = LSScreenContainer(self.view);
         LSEnsureOverlays(container);
         LSSetOverlaysHidden(NO);
+        LSRepositionBattery(self.view, gDateView);
     }
 }
 - (void)activateCamera {
@@ -492,14 +539,14 @@ static void LSEnsureOverlays(UIView *container) {
         %orig;
         return;
     }
-    if (!gLockVC) {
-        gLockVC = manager.lockScreenViewController;
+    if (!gLockVC) gLockVC = manager.lockScreenViewController;
+    if (manager.lockScreenViewController) {
+        UIView *container = LSScreenContainer(manager.lockScreenViewController.view);
+        LSEnsureOverlays(container);
+        LSSetOverlaysHidden(NO);
+        LSRepositionBattery(manager.lockScreenViewController.view, gDateView);
     }
-    if (!manager.lockScreenViewController) {
-        %orig;
-        return;
-    }
-    if (!gPasscodeVisible && !gCameraVisible && manager.isUILocked && !gUnlocking) {
+    if (!gPasscodeVisible && !gCameraVisible && manager.isUILocked && !gUnlocking && manager.lockScreenViewController) {
         gUnlocking = YES;
         UIView *view = manager.lockScreenViewController.view;
         [UIView animateWithDuration:0.12 animations:^{
@@ -549,6 +596,11 @@ static void LSEnsureOverlays(UIView *container) {
     }
     LSEnsureOverlays(container);
     LSSetOverlaysHidden(NO);
+    LSScheduleBootEnsure();
+}
+- (void)applicationDidFinishLaunching:(id)arg1 {
+    %orig;
+    LSScheduleBootEnsure();
 }
 %end
 %end
@@ -562,5 +614,6 @@ static void LSEnsureOverlays(UIView *container) {
         if (NSClassFromString(@"SBLockScreenCameraController")) %init(LS18CameraHooks);
         if (NSClassFromString(@"SBLockScreenPasscodeView")) %init(LS18PasscodeViewHooks);
         if (NSClassFromString(@"SBUIPasscodeLockViewWithKeypad")) %init(LS18KeypadPasscodeHooks);
+        LSScheduleBootEnsure();
     }
 }
