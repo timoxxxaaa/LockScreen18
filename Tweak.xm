@@ -285,7 +285,11 @@ static void LSEnsureOverlays(UIView *container) {
         } completion:^(BOOL finished) {
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                 [manager unlockUIFromSource:0 withOptions:nil];
-                LSSetLockOverlayHidden(YES);
+                if (!manager.isUILocked) {
+                    LSSetLockOverlayHidden(YES);
+                } else {
+                    LSSetLockOverlayHidden(NO);
+                }
                 [UIView animateWithDuration:0.15 animations:^{
                     view.transform = CGAffineTransformIdentity;
                     view.alpha = 1.0;
