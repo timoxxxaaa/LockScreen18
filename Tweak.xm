@@ -25,28 +25,30 @@
 @property (nonatomic, readonly) BOOL screenIsOn;
 @end
 
+@interface _UIGlintyStringView : UIView
+@end
+
+@interface SBLockScreenSliderView : UIView
+@end
+
+@interface SBLockScreenCameraController : UIViewController
+@end
+
 @interface SBLockScreenPasscodeView : UIView
 @end
 
 @interface SBUIPasscodeLockViewWithKeypad : UIView
 @end
 
-@interface LSTimerTarget : NSObject
-- (void)tick;
-@end
-
 static UIPageControl *customPageControl = nil;
 static UIImageView *topLockIconView = nil;
 static UILabel *pressHomeLabel = nil;
-static UILabel *chargeLabel = nil;
-static LSTimerTarget *gTimerTarget = nil;
 static __weak UIView *gDateView = nil;
 static __weak UIViewController *gLockVC = nil;
-static BOOL gChargingTimerStarted = NO;
 static BOOL gUnlocking = NO;
 static BOOL gPasscodeVisible = NO;
+static BOOL gCameraVisible = NO;
 
-static void LSUpdateCharge(void);
 static void LSEnsureOverlays(UIView *container);
 static void LSRemoveAllOverlays(void);
 static void LSSetPasscodeVisible(BOOL visible);
@@ -100,16 +102,6 @@ static void LSHideLockScreenSystemUI(BOOL hide) {
     }
 }
 
-static void LSUpdateCharge(void) {
-    UIDevice *dev = [UIDevice currentDevice];
-    dev.batteryMonitoringEnabled = YES;
-    float level = dev.batteryLevel * 100.0f;
-    if (level < 0) level = 0;
-    if (chargeLabel) {
-        chargeLabel.text = [NSString stringWithFormat:@"Заряд: %.0f%%", level];
-    }
-}
-
 static void LSRemoveAllOverlays(void) {
     if (pressHomeLabel) {
         [pressHomeLabel removeFromSuperview];
@@ -123,25 +115,43 @@ static void LSRemoveAllOverlays(void) {
         [topLockIconView removeFromSuperview];
         topLockIconView = nil;
     }
-    if (chargeLabel) {
-        [chargeLabel removeFromSuperview];
-        chargeLabel = nil;
-    }
 }
 
 static void LSSetPasscodeVisible(BOOL visible) {
     gPasscodeVisible = visible;
-    BOOL hideBottom = visible || gUnlocking;
-    if (pressHomeLabel) pressHomeLabel.hidden = hideBottom;
-    if (customPageControl) customPageControl.hidden = hideBottom;
-    if (chargeLabel) chargeLabel.hidden = hideBottom;
+    if (visible) {
+        LSRemoveAllOverlays();
+    } else if (LSIsLockedNow() && !gCameraVisible && !gUnlocking) {
+        UIView *container = nil;
+        for (UIWindow *w in [UIApplication sharedApplication].windows) {
+            if (w.isKeyWindow) {
+                container = w;
+                break;
+            }
+        }
+        LSEnsureOverlays(container);
+    }
+}
+
+static void LSDisableSliderGestures(UIView *view) {
+    if (!view) return;
+    for (UIGestureRecognizer *g in view.gestureRecognizers) {
+        if ([g isKindOfClass:[UIPanGestureRecognizer class]]) {
+            g.enabled = NO;
+        }
+    }
+    for (UIView *sub in view.subviews) {
+        LSDisableSliderGestures(sub);
+    }
 }
 
 static void LSEnsureOverlays(UIView *container) {
     if (!container) return;
-    if (!LSIsLockedNow() || gUnlocking) {
+    if (!LSIsLockedNow() || gUnlocking || gPasscodeVisible || gCameraVisible) {
         LSRemoveAllOverlays();
-        LSHideLockScreenSystemUI(YES);
+        if (!LSIsLockedNow() || gUnlocking) {
+            LSHideLockScreenSystemUI(YES);
+        }
         return;
     }
     if (gDateView) {
@@ -151,7 +161,6 @@ static void LSEnsureOverlays(UIView *container) {
     CGFloat w = CGRectGetWidth(container.bounds);
     CGFloat h = CGRectGetHeight(container.bounds);
     CGFloat cx = CGRectGetMidX(container.bounds);
-    BOOL hideBottom = gPasscodeVisible || gUnlocking;
     if (!topLockIconView) {
         topLockIconView = [[UIImageView alloc] initWithImage:LSLockIconImage()];
         topLockIconView.contentMode = UIViewContentModeScaleAspectFit;
@@ -174,7 +183,7 @@ static void LSEnsureOverlays(UIView *container) {
         [container addSubview:customPageControl];
     }
     customPageControl.frame = CGRectMake(cx - 17.0, h - 92.0, 34.0, 20.0);
-    customPageControl.hidden = hideBottom;
+    customPageControl.hidden = NO;
     if (!pressHomeLabel) {
         pressHomeLabel = [[UILabel alloc] initWithFrame:CGRectZero];
         pressHomeLabel.text = @"Нажмите кнопку «Домой», чтобы разблокировать";
@@ -193,32 +202,80 @@ static void LSEnsureOverlays(UIView *container) {
         [container addSubview:pressHomeLabel];
     }
     pressHomeLabel.frame = CGRectMake(8.0, h - 68.0, w - 16.0, 40.0);
-    pressHomeLabel.hidden = hideBottom;
-    if (!gChargingTimerStarted) {
-        gChargingTimerStarted = YES;
-        if (!gTimerTarget) {
-            gTimerTarget = [[LSTimerTarget alloc] init];
+    pressHomeLabel.hidden = NO;
+}
+
+%hook _UIGlintyStringView
+
+- (void)layoutSubviews {
+    %orig;
+    self.hidden = YES;
+    self.alpha = 0.0;
+    self.userInteractionEnabled = NO;
+    LSDisableSliderGestures(self.superview);
+}
+
+- (void)didMoveToWindow {
+    %orig;
+    self.hidden = YES;
+    self.alpha = 0.0;
+    self.userInteractionEnabled = NO;
+}
+
+%end
+
+%hook SBLockScreenSliderView
+
+- (void)layoutSubviews {
+    %orig;
+    self.hidden = YES;
+    self.alpha = 0.0;
+    self.userInteractionEnabled = NO;
+    LSDisableSliderGestures(self);
+}
+
+%end
+
+%hook SBLockScreenCameraController
+
+- (void)viewWillAppear:(BOOL)animated {
+    %orig;
+    gCameraVisible = YES;
+    LSRemoveAllOverlays();
+}
+
+- (void)viewDidAppear:(BOOL)animated {
+    %orig;
+    gCameraVisible = YES;
+    LSRemoveAllOverlays();
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    %orig;
+    gCameraVisible = NO;
+}
+
+- (void)viewDidDisappear:(BOOL)animated {
+    %orig;
+    gCameraVisible = NO;
+    if (LSIsLockedNow() && !gPasscodeVisible) {
+        for (UIWindow *w in [UIApplication sharedApplication].windows) {
+            if (w.isKeyWindow) {
+                LSEnsureOverlays(w);
+                break;
+            }
         }
-        [NSTimer scheduledTimerWithTimeInterval:1.0
-                                         target:gTimerTarget
-                                       selector:@selector(tick)
-                                       userInfo:nil
-                                        repeats:YES];
     }
 }
 
-@implementation LSTimerTarget
-- (void)tick {
-    if (!LSIsLockedNow() || gUnlocking || gPasscodeVisible) return;
-    LSUpdateCharge();
-}
-@end
+%end
 
 %hook SBFLockScreenDateView
 
 - (void)layoutSubviews {
     %orig;
     gDateView = self;
+    self.clipsToBounds = NO;
     if (!LSIsLockedNow() || gUnlocking) {
         self.hidden = YES;
         self.alpha = 0.0;
@@ -228,45 +285,48 @@ static void LSEnsureOverlays(UIView *container) {
     self.hidden = NO;
     self.alpha = 1.0;
     UILabel *dateLabel = [self valueForKey:@"_dateLabel"];
-    UILabel *timeLabel = nil;
-    for (UIView *sub in self.subviews) {
-        if ([sub isKindOfClass:[UILabel class]]) {
-            UILabel *label = (UILabel *)sub;
-            if (label != dateLabel && label != chargeLabel && label.font.pointSize > 40.0) {
-                timeLabel = label;
+    UILabel *timeLabel = [self valueForKey:@"_timeLabel"];
+    if (!timeLabel) {
+        for (UIView *sub in self.subviews) {
+            if ([sub isKindOfClass:[UILabel class]]) {
+                UILabel *label = (UILabel *)sub;
+                if (label != dateLabel && label.font.pointSize > 30.0) {
+                    timeLabel = label;
+                    break;
+                }
             }
         }
     }
-    if (!timeLabel) {
-        timeLabel = [self valueForKey:@"_timeLabel"];
-    }
-    if (!chargeLabel) {
-        chargeLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-        chargeLabel.textColor = [[UIColor whiteColor] colorWithAlphaComponent:0.85];
-        chargeLabel.textAlignment = NSTextAlignmentCenter;
-        if ([UIFont respondsToSelector:@selector(systemFontOfSize:weight:)]) {
-            chargeLabel.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightMedium];
-        } else {
-            chargeLabel.font = [UIFont boldSystemFontOfSize:14.0];
+    UILabel *batteryLabel = nil;
+    if (dateLabel) {
+        NSString *dt = dateLabel.text;
+        if (dt && ([dt rangeOfString:@"Заряд"].location != NSNotFound || [dt rangeOfString:@"%"].location != NSNotFound)) {
+            batteryLabel = dateLabel;
         }
-        chargeLabel.text = @"Заряд: --%";
-        [self addSubview:chargeLabel];
     }
-    if (chargeLabel.superview != self) {
-        [self addSubview:chargeLabel];
+    if (!batteryLabel) {
+        for (UIView *sub in self.subviews) {
+            if ([sub isKindOfClass:[UILabel class]]) {
+                UILabel *label = (UILabel *)sub;
+                if (label == timeLabel) continue;
+                NSString *t = label.text;
+                if (t && ([t rangeOfString:@"Заряд"].location != NSNotFound || [t rangeOfString:@"%"].location != NSNotFound)) {
+                    batteryLabel = label;
+                    break;
+                }
+            }
+        }
     }
-    CGFloat w = CGRectGetWidth(self.bounds);
-    CGFloat y = 140.0;
-    if (timeLabel) {
-        CGRect timeRect = [timeLabel convertRect:timeLabel.bounds toView:self];
-        y = CGRectGetMaxY(timeRect) + 10.0;
-    } else if (dateLabel) {
-        CGRect dateRect = [dateLabel convertRect:dateLabel.bounds toView:self];
-        y = CGRectGetMaxY(dateRect) + 6.0;
+    if (batteryLabel && dateLabel) {
+        CGRect dateRect = [self convertRect:dateLabel.bounds fromView:dateLabel];
+        CGRect bf = batteryLabel.frame;
+        bf.origin.y = CGRectGetMinY(dateRect);
+        bf.origin.x = 0.0;
+        bf.size.width = CGRectGetWidth(self.bounds);
+        batteryLabel.frame = bf;
+        batteryLabel.textAlignment = NSTextAlignmentCenter;
+        batteryLabel.hidden = gPasscodeVisible || gCameraVisible || gUnlocking;
     }
-    chargeLabel.frame = CGRectMake(0.0, y, w, 18.0);
-    chargeLabel.hidden = gPasscodeVisible || gUnlocking;
-    LSUpdateCharge();
     UIView *container = LSScreenContainer(self);
     LSEnsureOverlays(container);
 }
@@ -304,6 +364,12 @@ static void LSEnsureOverlays(UIView *container) {
     if (LSIsLockedNow()) {
         LSHideLockScreenSystemUI(NO);
     }
+}
+
+- (void)activateCamera {
+    gCameraVisible = YES;
+    LSRemoveAllOverlays();
+    %orig;
 }
 
 %end
@@ -356,7 +422,7 @@ static void LSEnsureOverlays(UIView *container) {
     SBLockScreenManager *manager = [%c(SBLockScreenManager) sharedInstance];
     SBBacklightController *backlight = [%c(SBBacklightController) sharedInstance];
     BOOL screenOn = backlight ? backlight.screenIsOn : YES;
-    if (!gPasscodeVisible && screenOn && manager && manager.isUILocked && !gUnlocking) {
+    if (!gPasscodeVisible && !gCameraVisible && screenOn && manager && manager.isUILocked && !gUnlocking) {
         gUnlocking = YES;
         UIView *view = manager.lockScreenViewController.view;
         [UIView animateWithDuration:0.12 animations:^{
@@ -387,6 +453,7 @@ static void LSEnsureOverlays(UIView *container) {
     %orig;
     gUnlocking = NO;
     gPasscodeVisible = NO;
+    gCameraVisible = NO;
     LSRemoveAllOverlays();
     LSHideLockScreenSystemUI(YES);
 }
@@ -395,6 +462,7 @@ static void LSEnsureOverlays(UIView *container) {
     %orig;
     gUnlocking = NO;
     gPasscodeVisible = NO;
+    gCameraVisible = NO;
     LSRemoveAllOverlays();
     LSHideLockScreenSystemUI(NO);
     UIView *container = nil;
