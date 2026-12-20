@@ -342,7 +342,7 @@ static void LSEnsureOverlays(UIView *container) {
     }
     customPageControl.currentPage = 1;
     if (customPageControl.superview != container) [container addSubview:customPageControl];
-    customPageControl.frame = CGRectMake(cx - 17.0, h - 31.0, 34.0, 20.0);
+    customPageControl.frame = CGRectMake(cx - 17.0, h - 24.0, 34.0, 20.0);
     customPageControl.hidden = NO;
     if (!pressHomeLabel) {
         pressHomeLabel = [[UILabel alloc] initWithFrame:CGRectZero];
@@ -350,9 +350,9 @@ static void LSEnsureOverlays(UIView *container) {
         pressHomeLabel.textColor = [[UIColor whiteColor] colorWithAlphaComponent:0.85];
         pressHomeLabel.textAlignment = NSTextAlignmentCenter;
         if ([UIFont respondsToSelector:@selector(systemFontOfSize:weight:)]) {
-            pressHomeLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightMedium];
+            pressHomeLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightSemibold];
         } else {
-            pressHomeLabel.font = [UIFont boldSystemFontOfSize:15.0];
+            pressHomeLabel.font = [UIFont boldSystemFontOfSize:13.5];
         }
         pressHomeLabel.numberOfLines = 2;
         pressHomeLabel.adjustsFontSizeToFitWidth = YES;
@@ -361,7 +361,7 @@ static void LSEnsureOverlays(UIView *container) {
         LSStartPressHomePulse();
     }
     if (pressHomeLabel.superview != container) [container addSubview:pressHomeLabel];
-    pressHomeLabel.frame = CGRectMake(8.0, h - 76.0, w - 16.0, 40.0);
+    pressHomeLabel.frame = CGRectMake(8.0, h - 65.0, w - 16.0, 36.0);
     pressHomeLabel.hidden = NO;
 }
 
