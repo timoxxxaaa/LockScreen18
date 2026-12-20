@@ -141,7 +141,6 @@ static BOOL LSViewIsInsideBlockedSlider(UIView *view) {
 
 static UIView *LS18DynamicHitTest(id self, SEL selector, CGPoint point, UIEvent *event) {
     if (LSViewIsBlockedSlider((UIView *)self)) return nil;
-
     IMP original = NULL;
     Class currentClass = object_getClass(self);
     while (currentClass) {
@@ -152,7 +151,6 @@ static UIView *LS18DynamicHitTest(id self, SEL selector, CGPoint point, UIEvent 
         }
         currentClass = class_getSuperclass(currentClass);
     }
-
     if (original && original != (IMP)LS18DynamicHitTest) {
         UIView *(*callOriginal)(id, SEL, CGPoint, UIEvent *) = (UIView *(*)(id, SEL, CGPoint, UIEvent *))original;
         return callOriginal(self, selector, point, event);
@@ -162,24 +160,21 @@ static UIView *LS18DynamicHitTest(id self, SEL selector, CGPoint point, UIEvent 
 
 static void LSInstallHitTestFilterForView(UIView *view) {
     if (!view) return;
-
     Class viewClass = object_getClass(view);
     SEL selector = @selector(hitTest:withEvent:);
     Method method = class_getInstanceMethod(viewClass, selector);
     if (!method || method_getImplementation(method) == (IMP)LS18DynamicHitTest) return;
-
     IMP original = method_getImplementation(method);
     const char *types = method_getTypeEncoding(method);
-
     if (class_addMethod(viewClass, selector, (IMP)LS18DynamicHitTest, types)) {
         objc_setAssociatedObject((id)viewClass, kLS18HitTestOriginalIMPKey,
-                                 [NSValue valueWithPointer:original], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                                 [NSValue valueWithPointer:(const void *)original], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     } else {
         Method ownMethod = class_getInstanceMethod(viewClass, selector);
         if (!ownMethod || method_getImplementation(ownMethod) == (IMP)LS18DynamicHitTest) return;
         original = method_setImplementation(ownMethod, (IMP)LS18DynamicHitTest);
         objc_setAssociatedObject((id)viewClass, kLS18HitTestOriginalIMPKey,
-                                 [NSValue valueWithPointer:original], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                                 [NSValue valueWithPointer:(const void *)original], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
 }
 
@@ -215,8 +210,14 @@ static UIView *LSScreenContainer(UIView *fallback) {
     return window ?: fallback;
 }
 
+static SBLockScreenManager *LSManager(void) {
+    Class cls = NSClassFromString(@"SBLockScreenManager");
+    if (!cls) return nil;
+    return [cls sharedInstance];
+}
+
 static BOOL LSIsLockedNow(void) {
-    SBLockScreenManager *manager = [%c(SBLockScreenManager) sharedInstance];
+    SBLockScreenManager *manager = LSManager();
     return manager ? manager.isUILocked : NO;
 }
 
@@ -252,20 +253,17 @@ static BOOL LSGestureTargetLooksLikeSlider(UIGestureRecognizer *gesture) {
     if (!gesture) return NO;
     id targets = LSSafeValueForKey(gesture, @"_targets");
     if (![targets isKindOfClass:[NSArray class]]) return NO;
-
     for (id targetEntry in (NSArray *)targets) {
         id target = LSSafeValueForKey(targetEntry, @"_target");
         id actionValue = LSSafeValueForKey(targetEntry, @"_action");
         NSString *targetName = target ? NSStringFromClass([target class]) : @"";
         NSString *actionName = @"";
-
         if ([actionValue isKindOfClass:[NSString class]]) {
             actionName = (NSString *)actionValue;
         } else if ([actionValue respondsToSelector:@selector(pointerValue)]) {
             SEL action = (SEL)(uintptr_t)[actionValue pointerValue];
             if (action) actionName = NSStringFromSelector(action);
         }
-
         if (LSStringContains(targetName, @"Slider") ||
             LSStringContains(targetName, @"Unlock") ||
             LSStringContains(targetName, @"Glinty") ||
@@ -280,7 +278,6 @@ static BOOL LSGestureTargetLooksLikeSlider(UIGestureRecognizer *gesture) {
 
 static BOOL LSPointIsInsideSliderView(CGPoint point, UIView *gestureView) {
     if (!gestureView || !gSliderViews) return NO;
-
     BOOL hasPreciseTarget = NO;
     for (UIView *sliderView in gSliderViews) {
         if (LSViewIsPreciseSliderGestureTarget(sliderView)) {
@@ -292,9 +289,7 @@ static BOOL LSPointIsInsideSliderView(CGPoint point, UIView *gestureView) {
             }
         }
     }
-
     if (hasPreciseTarget) return NO;
-
     for (UIView *sliderView in gSliderViews) {
         if (!sliderView || !sliderView.superview) continue;
         CGRect sliderRect = [sliderView convertRect:sliderView.bounds toView:gestureView];
@@ -310,21 +305,16 @@ static BOOL LSPointIsInsideSliderView(CGPoint point, UIView *gestureView) {
 
 static BOOL LSShouldBlockSliderGesture(UIGestureRecognizer *gesture) {
     if (!gesture) return NO;
-
     if (LSViewIsInsideBlockedSlider(gesture.view)) return YES;
     if (LSGestureTargetLooksLikeSlider(gesture)) return YES;
-
     BOOL isPan = [gesture isKindOfClass:[UIPanGestureRecognizer class]];
     BOOL isTap = [gesture isKindOfClass:[UITapGestureRecognizer class]];
     if (!isPan && !isTap) return NO;
-
     UIView *gestureView = gesture.view;
     if (!gestureView) return NO;
     CGPoint point = [gesture locationInView:gestureView];
     if (!LSPointIsInsideSliderView(point, gestureView)) return NO;
-
     if (isTap) return YES;
-
     UIPanGestureRecognizer *pan = (UIPanGestureRecognizer *)gesture;
     CGPoint velocity = [pan velocityInView:gestureView];
     CGPoint translation = [pan translationInView:gestureView];
@@ -336,7 +326,6 @@ static BOOL LSShouldBlockSliderGesture(UIGestureRecognizer *gesture) {
 
 static BOOL LS18GestureDelegateShouldBegin(id self, SEL selector, UIGestureRecognizer *gesture) {
     if (LSShouldBlockSliderGesture(gesture)) return NO;
-
     Class currentClass = object_getClass(self);
     while (currentClass) {
         NSValue *storedValue = objc_getAssociatedObject((id)currentClass, kLS18DelegateOriginalIMPKey);
@@ -356,44 +345,37 @@ static BOOL LS18GestureDelegateShouldBegin(id self, SEL selector, UIGestureRecog
 static void LSInstallGestureDelegateFilter(UIGestureRecognizer *gesture) {
     id delegate = gesture.delegate;
     if (!delegate) return;
-
     Class delegateClass = object_getClass(delegate);
     SEL selector = @selector(gestureRecognizerShouldBegin:);
     Method method = class_getInstanceMethod(delegateClass, selector);
-
     if (method && method_getImplementation(method) == (IMP)LS18GestureDelegateShouldBegin) return;
-
     IMP original = method ? method_getImplementation(method) : NULL;
     const char *types = method ? method_getTypeEncoding(method) : "c@:@";
-
     if (class_addMethod(delegateClass, selector, (IMP)LS18GestureDelegateShouldBegin, types)) {
         objc_setAssociatedObject((id)delegateClass, kLS18DelegateOriginalIMPKey,
-                                 [NSValue valueWithPointer:original], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                                 [NSValue valueWithPointer:(const void *)original], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     } else {
         Method ownMethod = class_getInstanceMethod(delegateClass, selector);
         if (!ownMethod || method_getImplementation(ownMethod) == (IMP)LS18GestureDelegateShouldBegin) return;
         original = method_setImplementation(ownMethod, (IMP)LS18GestureDelegateShouldBegin);
         objc_setAssociatedObject((id)delegateClass, kLS18DelegateOriginalIMPKey,
-                                 [NSValue valueWithPointer:original], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                                 [NSValue valueWithPointer:(const void *)original], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
 }
 
 static void LSDisableSliderSubtree(UIView *view) {
     if (!view) return;
-
     LSInstallHitTestFilterForView(view);
     objc_setAssociatedObject(view, kLS18BlockedSliderViewKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     view.hidden = YES;
     view.alpha = 0.0;
     view.userInteractionEnabled = NO;
-
     for (UIGestureRecognizer *gesture in view.gestureRecognizers) {
         if ([gesture isKindOfClass:[UIPanGestureRecognizer class]] ||
             [gesture isKindOfClass:[UITapGestureRecognizer class]]) {
             gesture.enabled = NO;
         }
     }
-
     for (UIView *subview in view.subviews) {
         LSDisableSliderSubtree(subview);
     }
@@ -414,16 +396,13 @@ static void LSInstallFiltersOnSliderAncestors(UIView *sliderView) {
 
 static void LSFindAndDisableSliderViews(UIView *view) {
     if (!view) return;
-
     BOOL classMatch = LSViewHasSliderClassName(view);
     BOOL textMatch = LSViewHasSliderInstruction(view);
-
     if (classMatch || textMatch) {
         if (!gSliderViews) gSliderViews = [NSHashTable weakObjectsHashTable];
         [gSliderViews addObject:view];
         LSInstallFiltersOnSliderAncestors(view);
         LSDisableSliderSubtree(view);
-
         UIView *ancestor = view.superview;
         while (ancestor && !LSViewIsLockScreenView(ancestor)) {
             if (LSViewHasSliderClassName(ancestor)) {
@@ -434,7 +413,6 @@ static void LSFindAndDisableSliderViews(UIView *view) {
             ancestor = ancestor.superview;
         }
     }
-
     NSArray *children = [view.subviews copy];
     for (UIView *subview in children) {
         LSFindAndDisableSliderViews(subview);
@@ -470,7 +448,6 @@ static BOOL LSViewHasBatteryClassInAncestors(UIView *view) {
 static void LSCollectBatteryLabels(UIView *view, UIView *dateReference, BOOL allowPercentOnly,
                                   UILabel **bestLabel, NSInteger *bestScore) {
     if (!view || !bestLabel || !bestScore) return;
-
     if ([view isKindOfClass:[UILabel class]]) {
         UILabel *label = (UILabel *)view;
         if (label != pressHomeLabel && label != (id)dateReference) {
@@ -478,7 +455,6 @@ static void LSCollectBatteryLabels(UIView *view, UIView *dateReference, BOOL all
             BOOL hasPercent = LSStringContains(text, @"%");
             BOOL hasBatteryWord = LSLabelLooksLikeBattery(label);
             BOOL hasBatteryClass = LSViewHasBatteryClassInAncestors(label);
-
             if (hasBatteryWord || (hasPercent && (allowPercentOnly || hasBatteryClass))) {
                 NSInteger score = 0;
                 if (hasBatteryWord) score += 100;
@@ -487,7 +463,6 @@ static void LSCollectBatteryLabels(UIView *view, UIView *dateReference, BOOL all
                 if (dateReference && LSViewIsDescendantOfView(label, dateReference)) score += 15;
                 if (label.hidden) score -= 5;
                 if (text.length > 80) score -= 20;
-
                 if (score > *bestScore) {
                     *bestScore = score;
                     *bestLabel = label;
@@ -495,7 +470,6 @@ static void LSCollectBatteryLabels(UIView *view, UIView *dateReference, BOOL all
             }
         }
     }
-
     NSArray *children = [view.subviews copy];
     for (UIView *subview in children) {
         LSCollectBatteryLabels(subview, dateReference, allowPercentOnly, bestLabel, bestScore);
@@ -511,7 +485,6 @@ static UILabel *LSFindBatteryLabel(UIView *root, UIView *dateReference, BOOL all
 
 static void LSFindFallbackDateLabel(UIView *node, UILabel **candidate, CGFloat *candidateFontSize) {
     if (!node || !candidate || !candidateFontSize) return;
-
     if ([node isKindOfClass:[UILabel class]]) {
         UILabel *label = (UILabel *)node;
         NSString *text = LSLabelText(label);
@@ -525,7 +498,6 @@ static void LSFindFallbackDateLabel(UIView *node, UILabel **candidate, CGFloat *
             }
         }
     }
-
     NSArray *children = [node.subviews copy];
     for (UIView *child in children) {
         LSFindFallbackDateLabel(child, candidate, candidateFontSize);
@@ -534,10 +506,8 @@ static void LSFindFallbackDateLabel(UIView *node, UILabel **candidate, CGFloat *
 
 static UIView *LSFindDateReferenceView(UIView *dateView) {
     if (!dateView) return nil;
-
     id dateObject = LSSafeValueForKey(dateView, @"_dateLabel");
     if ([dateObject isKindOfClass:[UIView class]]) return (UIView *)dateObject;
-
     UILabel *candidate = nil;
     CGFloat candidateFontSize = CGFLOAT_MAX;
     LSFindFallbackDateLabel(dateView, &candidate, &candidateFontSize);
@@ -559,16 +529,12 @@ static UIView *LSFindBatteryContainerByClass(UIView *root) {
 
 static void LSAlignViewCenterYToDate(UIView *movingView, UIView *dateReference) {
     if (!movingView || !movingView.superview || !dateReference) return;
-
     movingView.transform = CGAffineTransformIdentity;
-
     UIView *coordinateView = movingView.window ?: dateReference.window;
     if (!coordinateView) coordinateView = gLockVC.view ?: dateReference.superview;
     if (!coordinateView) return;
-
     CGRect dateRect = [dateReference convertRect:dateReference.bounds toView:coordinateView];
     if (CGRectIsNull(dateRect) || CGRectIsEmpty(dateRect)) return;
-
     CGPoint targetPoint = CGPointMake(CGRectGetMidX(dateRect), CGRectGetMidY(dateRect));
     CGPoint targetInMovingSuperview = [coordinateView convertPoint:targetPoint toView:movingView.superview];
     CGPoint newCenter = movingView.center;
@@ -579,32 +545,25 @@ static void LSAlignViewCenterYToDate(UIView *movingView, UIView *dateReference) 
 static void LSRepositionBatteryInView(UIView *root, UIView *dateView) {
     if (!dateView) dateView = gDateView;
     if (!dateView) return;
-
     UIView *dateReference = LSFindDateReferenceView(dateView);
     if (!dateReference) return;
-
     if (!gLockVC) {
-        SBLockScreenManager *manager = [%c(SBLockScreenManager) sharedInstance];
+        SBLockScreenManager *manager = LSManager();
         gLockVC = manager.lockScreenViewController;
     }
-
     UIView *lockRoot = gLockVC ? gLockVC.view : root;
     if (!lockRoot) return;
-
     UIWindow *window = lockRoot.window ?: dateView.window;
     BOOL rootIsWindow = [lockRoot isKindOfClass:[UIWindow class]];
-
     UILabel *batteryLabel = LSFindBatteryLabel(lockRoot, dateReference, !rootIsWindow);
     if (!batteryLabel && window && window != lockRoot) {
         batteryLabel = LSFindBatteryLabel(window, dateReference, NO);
     }
-
     if (batteryLabel) {
         LSAlignViewCenterYToDate(batteryLabel, dateReference);
         batteryLabel.hidden = gPasscodeVisible || gCameraVisible || gUnlocking;
         return;
     }
-
     if (!rootIsWindow) {
         UIView *batteryContainer = LSFindBatteryContainerByClass(lockRoot);
         if (batteryContainer && batteryContainer != dateView && batteryContainer != dateReference &&
@@ -634,17 +593,14 @@ static void LSSetPasscodeVisible(BOOL visible) {
 
 static void LSEnsureOverlays(UIView *container) {
     if (!container) return;
-
     if (!LSIsLockedNow() || gUnlocking) {
         LSSetOverlaysHidden(YES);
         LSHideLockScreenSystemUI(YES);
         return;
     }
-
     CGFloat width = CGRectGetWidth(container.bounds);
     CGFloat height = CGRectGetHeight(container.bounds);
     CGFloat centerX = CGRectGetMidX(container.bounds);
-
     if (!topLockIconView) {
         topLockIconView = [[UIImageView alloc] initWithImage:LSLockIconImage()];
         topLockIconView.contentMode = UIViewContentModeScaleAspectFit;
@@ -653,7 +609,6 @@ static void LSEnsureOverlays(UIView *container) {
     if (topLockIconView.superview != container) [container addSubview:topLockIconView];
     topLockIconView.frame = CGRectMake(centerX - 6.0, 2.0, 12.0, 15.0);
     topLockIconView.hidden = gPasscodeVisible || gCameraVisible || gUnlocking;
-
     if (!customPageControl) {
         customPageControl = [[UIPageControl alloc] initWithFrame:CGRectZero];
         customPageControl.numberOfPages = 2;
@@ -665,7 +620,6 @@ static void LSEnsureOverlays(UIView *container) {
     if (customPageControl.superview != container) [container addSubview:customPageControl];
     customPageControl.frame = CGRectMake(centerX - 17.0, height - 92.0, 34.0, 20.0);
     customPageControl.hidden = gPasscodeVisible || gCameraVisible || gUnlocking;
-
     if (!pressHomeLabel) {
         pressHomeLabel = [[UILabel alloc] initWithFrame:CGRectZero];
         pressHomeLabel.text = @"Нажмите кнопку «Домой», чтобы разблокировать";
@@ -687,15 +641,12 @@ static void LSEnsureOverlays(UIView *container) {
 
 static void LSRunLayoutRefresh(void) {
     if (!LSIsLockedNow() || gCameraVisible || gPasscodeVisible || gUnlocking) return;
-
     if (!gLockVC) {
-        SBLockScreenManager *manager = [%c(SBLockScreenManager) sharedInstance];
+        SBLockScreenManager *manager = LSManager();
         gLockVC = manager.lockScreenViewController;
     }
-
     UIView *root = gLockVC ? gLockVC.view : (UIView *)gDateView;
     if (!root) return;
-
     LSDisableNativeSlider(root);
     LSRepositionBatteryInView(root, gDateView);
 }
@@ -710,77 +661,60 @@ static void LSRequestLayoutRefresh(void) {
 }
 
 %group LS18UIViewHooks
-
 %hook UIView
-
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
     if (LSViewIsBlockedSlider(self)) return nil;
     return %orig;
 }
-
 %end
 %end
 
 %group LS18GlintyHooks
-
 %hook _UIGlintyStringView
-
 - (void)layoutSubviews {
     %orig;
     LSDisableSliderSubtree(self);
 }
-
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
     return nil;
 }
-
 %end
 %end
 
 %group LS18SliderHooks
-
 %hook SBLockScreenSliderView
-
 - (void)layoutSubviews {
     %orig;
     LSDisableSliderSubtree(self);
 }
-
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
     return nil;
 }
-
 %end
 %end
 
 %group LS18DateAndLockScreenHooks
 
 %hook SBFLockScreenDateView
-
 - (void)layoutSubviews {
     %orig;
     gDateView = self;
     self.clipsToBounds = NO;
-
     if (!LSIsLockedNow() || gUnlocking) {
         LSSetOverlaysHidden(YES);
         return;
     }
-
     UIView *container = LSScreenContainer(self);
     LSEnsureOverlays(container);
     UIView *root = gLockVC ? gLockVC.view : container;
     LSRepositionBatteryInView(root, self);
     LSRequestLayoutRefresh();
 }
-
 %end
 
 %hook SBLockScreenView
-
 - (void)layoutSubviews {
     %orig;
-
     UIView *container = LSScreenContainer(self);
     LSEnsureOverlays(container);
     UIView *root = gLockVC ? gLockVC.view : self;
@@ -788,35 +722,29 @@ static void LSRequestLayoutRefresh(void) {
     LSRepositionBatteryInView(root, gDateView);
     LSRequestLayoutRefresh();
 }
-
 %end
 
 %hook SBLockScreenViewController
-
 - (void)viewDidLayoutSubviews {
     %orig;
     gLockVC = self;
-
     UIView *container = LSScreenContainer(self.view);
     LSEnsureOverlays(container);
     LSDisableNativeSlider(self.view);
     LSRepositionBatteryInView(self.view, gDateView);
     LSRequestLayoutRefresh();
 }
-
 - (void)viewWillDisappear:(BOOL)animated {
     %orig;
     gLockVC = self;
     LSHideLockScreenSystemUI(YES);
     LSSetOverlaysHidden(YES);
 }
-
 - (void)viewDidDisappear:(BOOL)animated {
     %orig;
     LSHideLockScreenSystemUI(YES);
     LSSetOverlaysHidden(YES);
 }
-
 - (void)viewWillAppear:(BOOL)animated {
     %orig;
     gLockVC = self;
@@ -828,37 +756,30 @@ static void LSRequestLayoutRefresh(void) {
         LSRequestLayoutRefresh();
     }
 }
-
 - (void)activateCamera {
     gCameraVisible = YES;
     LSSetOverlaysHidden(YES);
     %orig;
 }
-
 %end
 %end
 
 %group LS18CameraHooks
-
 %hook SBLockScreenCameraController
-
 - (void)viewWillAppear:(BOOL)animated {
     %orig;
     gCameraVisible = YES;
     LSSetOverlaysHidden(YES);
 }
-
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
     gCameraVisible = YES;
     LSSetOverlaysHidden(YES);
 }
-
 - (void)viewWillDisappear:(BOOL)animated {
     %orig;
     gCameraVisible = NO;
 }
-
 - (void)viewDidDisappear:(BOOL)animated {
     %orig;
     gCameraVisible = NO;
@@ -873,72 +794,56 @@ static void LSRequestLayoutRefresh(void) {
         }
     }
 }
-
 %end
 %end
 
 %group LS18PasscodeViewHooks
-
 %hook SBLockScreenPasscodeView
-
 - (void)layoutSubviews {
     %orig;
     LSSetPasscodeVisible(self.window != nil && !self.hidden);
 }
-
 - (void)didMoveToWindow {
     %orig;
     LSSetPasscodeVisible(self.window != nil && !self.hidden);
 }
-
 - (void)willMoveToWindow:(UIWindow *)newWindow {
     %orig;
     if (newWindow == nil) LSSetPasscodeVisible(NO);
 }
-
 %end
 %end
 
 %group LS18KeypadPasscodeHooks
-
 %hook SBUIPasscodeLockViewWithKeypad
-
 - (void)layoutSubviews {
     %orig;
     LSSetPasscodeVisible(self.window != nil && !self.hidden);
 }
-
 - (void)didMoveToWindow {
     %orig;
     LSSetPasscodeVisible(self.window != nil && !self.hidden);
 }
-
 - (void)willMoveToWindow:(UIWindow *)newWindow {
     %orig;
     if (newWindow == nil) LSSetPasscodeVisible(NO);
 }
-
 %end
 %end
 
 %group LS18SpringBoardHooks
-
 %hook SpringBoard
-
 - (void)_menuButtonDown:(id)arg1 {
-    SBLockScreenManager *manager = [%c(SBLockScreenManager) sharedInstance];
+    SBLockScreenManager *manager = LSManager();
     SBBacklightController *backlight = [%c(SBBacklightController) sharedInstance];
     BOOL screenOn = backlight ? backlight.screenIsOn : YES;
-
     if (!screenOn) {
         %orig;
         return;
     }
-
     if (!gPasscodeVisible && !gCameraVisible && manager && manager.isUILocked && !gUnlocking) {
         gUnlocking = YES;
         UIView *view = manager.lockScreenViewController.view;
-
         [UIView animateWithDuration:0.12 animations:^{
             view.transform = CGAffineTransformMakeScale(0.97, 0.97);
             view.alpha = 0.9;
@@ -960,10 +865,8 @@ static void LSRequestLayoutRefresh(void) {
             });
         }];
     }
-
     %orig;
 }
-
 - (void)lockScreenViewControllerDidDismiss:(id)arg1 {
     %orig;
     gUnlocking = NO;
@@ -972,14 +875,12 @@ static void LSRequestLayoutRefresh(void) {
     LSSetOverlaysHidden(YES);
     LSHideLockScreenSystemUI(YES);
 }
-
 - (void)lockScreenViewControllerWillPresent:(id)arg1 {
     %orig;
     gUnlocking = NO;
     gPasscodeVisible = NO;
     gCameraVisible = NO;
     LSHideLockScreenSystemUI(NO);
-
     UIView *container = nil;
     for (UIWindow *window in [UIApplication sharedApplication].windows) {
         if (window.isKeyWindow) {
@@ -987,12 +888,10 @@ static void LSRequestLayoutRefresh(void) {
             break;
         }
     }
-
     LSEnsureOverlays(container);
     LSSetOverlaysHidden(NO);
     LSRequestLayoutRefresh();
 }
-
 %end
 %end
 
@@ -1001,21 +900,10 @@ static void LSRequestLayoutRefresh(void) {
         %init(LS18DateAndLockScreenHooks);
         %init(LS18SpringBoardHooks);
         %init(LS18UIViewHooks);
-
-        if (NSClassFromString(@"_UIGlintyStringView")) {
-            %init(LS18GlintyHooks);
-        }
-        if (NSClassFromString(@"SBLockScreenSliderView")) {
-            %init(LS18SliderHooks);
-        }
-        if (NSClassFromString(@"SBLockScreenCameraController")) {
-            %init(LS18CameraHooks);
-        }
-        if (NSClassFromString(@"SBLockScreenPasscodeView")) {
-            %init(LS18PasscodeViewHooks);
-        }
-        if (NSClassFromString(@"SBUIPasscodeLockViewWithKeypad")) {
-            %init(LS18KeypadPasscodeHooks);
-        }
+        if (NSClassFromString(@"_UIGlintyStringView")) %init(LS18GlintyHooks);
+        if (NSClassFromString(@"SBLockScreenSliderView")) %init(LS18SliderHooks);
+        if (NSClassFromString(@"SBLockScreenCameraController")) %init(LS18CameraHooks);
+        if (NSClassFromString(@"SBLockScreenPasscodeView")) %init(LS18PasscodeViewHooks);
+        if (NSClassFromString(@"SBUIPasscodeLockViewWithKeypad")) %init(LS18KeypadPasscodeHooks);
     }
 }
