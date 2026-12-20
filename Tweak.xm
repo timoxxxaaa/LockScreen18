@@ -49,7 +49,7 @@ static __weak SBLockScreenViewController *gLockVC = nil;
 static BOOL gUnlocking = NO;
 static BOOL gPasscodeVisible = NO;
 static BOOL gCameraVisible = NO;
-static BOOL gBootOverlayScheduled = NO;
+static BOOL gBootEnsureQueued = NO;
 
 static void LSEnsureOverlays(UIView *container);
 static void LSSetOverlaysHidden(BOOL hidden);
@@ -58,7 +58,7 @@ static void LSHideLockScreenSystemUI(BOOL hide);
 static BOOL LSIsLockedNow(void);
 static void LSRepositionBattery(UIView *root, UIView *dateView);
 static void LSDisableSliderContainer(UIView *sliderView);
-static void LSScheduleBootEnsure(void);
+static void LSQueueBootEnsure(void);
 
 static id LSSafeValue(id obj, NSString *key) {
     if (!obj || !key.length) return nil;
@@ -302,7 +302,7 @@ static void LSEnsureOverlays(UIView *container) {
     }
     customPageControl.currentPage = 1;
     if (customPageControl.superview != container) [container addSubview:customPageControl];
-    customPageControl.frame = CGRectMake(cx - 17.0, h - 78.0, 34.0, 20.0);
+    customPageControl.frame = CGRectMake(cx - 17.0, h - 43.0, 34.0, 20.0);
     customPageControl.hidden = gPasscodeVisible || gCameraVisible || gUnlocking;
     if (!pressHomeLabel) {
         pressHomeLabel = [[UILabel alloc] initWithFrame:CGRectZero];
@@ -319,18 +319,17 @@ static void LSEnsureOverlays(UIView *container) {
         pressHomeLabel.minimumScaleFactor = 0.7;
     }
     if (pressHomeLabel.superview != container) [container addSubview:pressHomeLabel];
-    pressHomeLabel.frame = CGRectMake(8.0, h - 126.0, w - 16.0, 40.0);
+    pressHomeLabel.frame = CGRectMake(8.0, h - 88.0, w - 16.0, 40.0);
     pressHomeLabel.hidden = gPasscodeVisible || gCameraVisible || gUnlocking;
 }
 
-static void LSScheduleBootEnsure(void) {
-    if (gBootOverlayScheduled) return;
-    gBootOverlayScheduled = YES;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        gBootOverlayScheduled = NO;
-        if (!LSIsLockedNow()) return;
+static void LSQueueBootEnsure(void) {
+    if (gBootEnsureQueued) return;
+    gBootEnsureQueued = YES;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        gBootEnsureQueued = NO;
         SBLockScreenManager *m = LSManager();
-        if (!m) return;
+        if (!m || !m.isUILocked) return;
         SBLockScreenViewController *vc = m.lockScreenViewController;
         if (!vc) return;
         gLockVC = vc;
@@ -452,6 +451,7 @@ static void LSScheduleBootEnsure(void) {
         LSEnsureOverlays(container);
         LSSetOverlaysHidden(NO);
         LSRepositionBattery(self.view, gDateView);
+        LSQueueBootEnsure();
     }
 }
 - (void)activateCamera {
@@ -602,7 +602,15 @@ static void LSScheduleBootEnsure(void) {
     }
     LSEnsureOverlays(container);
     LSSetOverlaysHidden(NO);
-    LSScheduleBootEnsure();
+    LSQueueBootEnsure();
+}
+- (void)applicationDidBecomeActive:(id)arg1 {
+    %orig;
+    LSQueueBootEnsure();
+}
+- (void)_handleLockStateChanged {
+    %orig;
+    LSQueueBootEnsure();
 }
 %end
 %end
@@ -616,5 +624,23 @@ static void LSScheduleBootEnsure(void) {
         if (NSClassFromString(@"SBLockScreenCameraController")) %init(LS18CameraHooks);
         if (NSClassFromString(@"SBLockScreenPasscodeView")) %init(LS18PasscodeViewHooks);
         if (NSClassFromString(@"SBUIPasscodeLockViewWithKeypad")) %init(LS18KeypadPasscodeHooks);
+        [[NSNotificationCenter defaultCenter] addObserverForName:@"com.apple.springboard.lockcomplete"
+                                                          object:nil
+                                                           queue:[NSOperationQueue mainQueue]
+                                                      usingBlock:^(NSNotification *note) {
+            LSQueueBootEnsure();
+        }];
+        [[NSNotificationCenter defaultCenter] addObserverForName:@"com.apple.springboard.lockstate"
+                                                          object:nil
+                                                           queue:[NSOperationQueue mainQueue]
+                                                      usingBlock:^(NSNotification *note) {
+            LSQueueBootEnsure();
+        }];
+        [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification
+                                                          object:nil
+                                                           queue:[NSOperationQueue mainQueue]
+                                                      usingBlock:^(NSNotification *note) {
+            LSQueueBootEnsure();
+        }];
     }
 }
